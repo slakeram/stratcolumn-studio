@@ -52,7 +52,7 @@ dialog .bar{margin-top:8px}
 #figure-export-dialog [hidden]{display:none}
 #export-feedback:not(:empty){margin:10px 0;color:#75451f}
 </style></head>
-<body><header class="top"><div class="brand"><span class="logo" aria-hidden="true">▤</span><div><strong>StratColumn Studio</strong><small>DESKTOP MEASURED-SECTION EDITOR · PREVIEW 0.5</small></div></div><div class="tool-search"><label class="sr" for="tool-query">Find a tool</label><input id="tool-query" type="search" placeholder="Find a tool…" autocomplete="off" aria-controls="tool-results" role="combobox" aria-expanded="false" aria-autocomplete="list"><kbd aria-hidden="true">⌘/Ctrl K</kbd><div id="tool-popover" hidden><div class="search-caption">TOOLS & SETTINGS</div><div id="tool-results" role="listbox" aria-label="Matching tools"></div><p id="tool-empty" hidden>No matching tools. Try “import”, “age”, or “PDF”.</p><div class="search-help">↑ ↓ choose · Enter jump · Esc close</div></div></div><div class="actions"><button id="open">Open file</button><button id="save">Save project</button><button id="undo" title="Undo last edit">↶ Undo</button><button id="redo" title="Redo last edit">↷ Redo</button><button id="export" class="primary" aria-haspopup="dialog">↓ Export figure</button></div></header>
+<body><header class="top"><div class="brand"><span class="logo" aria-hidden="true">▤</span><div><strong>StratColumn Studio</strong><small>DESKTOP MEASURED-SECTION EDITOR · PREVIEW 0.6</small></div></div><div class="tool-search"><label class="sr" for="tool-query">Find a tool</label><input id="tool-query" type="search" placeholder="Find a tool…" autocomplete="off" aria-controls="tool-results" role="combobox" aria-expanded="false" aria-autocomplete="list"><kbd aria-hidden="true">⌘/Ctrl K</kbd><div id="tool-popover" hidden><div class="search-caption">TOOLS & SETTINGS</div><div id="tool-results" role="listbox" aria-label="Matching tools"></div><p id="tool-empty" hidden>No matching tools. Try “import”, “age”, or “PDF”.</p><div class="search-help">↑ ↓ choose · Enter jump · Esc close</div></div></div><div class="actions"><button id="open">Open file</button><button id="save">Save project</button><button id="undo" title="Undo last edit">↶ Undo</button><button id="redo" title="Redo last edit">↷ Redo</button><button id="export" class="primary" aria-haspopup="dialog">↓ Export figure</button></div></header>
 <p id="desktop-note" class="desktop-note">StratColumn Studio is designed for a computer. Open it on a desktop or laptop for editing.</p>
 <section class="quick-start" aria-label="Start a column">
 <div><h1>Start a column</h1><p>Measure upward from the base. Start blank, import a table, or try the editable example.</p></div>
@@ -244,17 +244,20 @@ const PATTERNS={
  covered:'<path d="M0 16 20 0M-10 8 0 0M20 16l10-8" fill="none" stroke-width=".65"/>',solid:''
 };
 function buildFigure(p, list, opts={}){
- const unit=esc(p.unit),color=p.theme==='color',trackW=p.publication?.trackWidth||105,trackGap=5;
+ const setting=p.publication||{},unit=esc(p.unit),color=p.theme==='color',trackW=setting.trackWidth||105,trackGap=5;
+ const scale=(setting.fontSize||11)/11,space=Math.max(1,scale),centered=setting.alignment==='center';
+ const family=typeof publicationFonts==='object'?publicationFonts[setting.font]||publicationFonts.sans:'Arial, Helvetica, sans-serif';
+ const styled=(setting.fontStyle==='italic'?' font-style="italic"':setting.fontStyle==='bold'?' font-weight="700"':'');
  const figureTracks=s=>p.publication?.showTracks===false?[]:(s.tracks||[]);
  const count=(s,side)=>figureTracks(s).filter(t=>t.side===side).length;
  const leftMax=Math.max(0,...list.map(s=>count(s,'left'))),rightMax=Math.max(0,...list.map(s=>count(s,'right')));
- const lane=(list.length===1?620:435)+(leftMax+rightMax)*(trackW+trackGap);
+ const lane=(list.length===1?620:435)+Math.round(Math.ceil((space-1)*(list.length===1?290:195)))+(leftMax+rightMax)*(trackW+trackGap);
  const W=lane*list.length;
  const shift=s=>opts.shifts?.get(s.id)||0;
  const low=Math.min(0,...list.map(shift)),high=Math.max(low+.0001,...list.map(s=>sumBeds(s)+shift(s))),total=high-low;
- const h=clamp(365+Math.max(...list.map(s=>s.beds.length))*19,430,920),top=100,bottom=top+h,Z=v=>bottom-(v-low)/total*h;
+ const h=Math.round(clamp(365+Math.max(...list.map(s=>s.beds.length))*19,430,920)*space),top=Math.round(100*space),bottom=top+h,Z=v=>bottom-(v-low)/total*h;
  const visualGeometry=new Map();
- const used=new Map(), usedSymbols=new Map(), ties=new Map(), defs=[], bodies=[], tiesDraw=[]; let seq=0;
+ const used=new Map(), usedSymbols=new Map(), ties=new Map(), defs=[], bodies=[], tiesDraw=[]; let seq=0,datumLine='',datumText='',singleSiteTitle='';
  const defsFor=(lith,custom='')=>{
  const key=lith+'|'+custom;if(used.has(key))return used.get(key).id;
  const [rock,base,pat]=LITH[lith],id='pat'+seq++,fill=pat==='solid'?(color?(custom||base):'#242424'):(color?(custom||base):'#fff');
@@ -266,11 +269,11 @@ function buildFigure(p, list, opts={}){
  }else defs.push('<pattern id="'+id+'" width="20" height="16" patternUnits="userSpaceOnUse"><rect width="20" height="16" fill="'+fill+'"/><g fill="'+fillShape+'" stroke="'+stroke+'" '+(pat==='dots'?'stroke-width=".25"':'stroke-width="1"')+'>'+PATTERNS[pat]+'</g></pattern>');
  used.set(key,{id,label:rock+(p.patternSet==='fgdc'&&FGDC_SWATCHES[lith]?' · '+FGDC_SWATCHES[lith].code:'')});return id;
  };
- const text=(x,y,t,a='')=>'<text x="'+x+'" y="'+y+'" paint-order="stroke fill" stroke="white" stroke-width="2" stroke-linejoin="round" '+a+'>'+esc(t)+'</text>';
+ const text=(x,y,t,a='')=>'<text x="'+x+'" y="'+y+'" paint-order="stroke fill" stroke="white" stroke-width="2" stroke-linejoin="round" '+a.replace(/font-size="([.\d]+)"/g,(_,n)=>'font-size="'+(Math.round(Number(n)*scale*10)/10)+'"')+'>'+esc(t)+'</text>';
  const fit=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
  const line=(x1,y1,x2,y2,a='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" '+a+'/>';
  const tick=niceStep(total/7);
- if(opts.datum){const y=Z(0);tiesDraw.push(line(28,y,W-28,y,'stroke="#527569" stroke-dasharray="3 4" data-datum="1"'));bodies.push(text(34,58,'Datum: '+opts.datum+' (0 '+p.unit+')','font-size="10" fill="#52675f"'));}
+ if(opts.datum){const y=Z(0);datumLine=line(28,y,W-28,y,'stroke="#527569" stroke-dasharray="3 4" data-datum="1"');datumText=text(centered?W/2:34,58*space,'Datum: '+opts.datum+' (0 '+p.unit+')','font-size="10" fill="#52675f"'+(centered?' text-anchor="middle"':''));}
  for(let i=0;i<list.length;i++){
  const s=list[i],z=v=>Z(v+shift(s)),trackStride=trackW+trackGap,origin=i*lane+(list.length===1?100:55);
  const x=origin+leftMax*trackStride,axis=x-19,markerX=x+162+rightMax*trackStride,labX=markerX+23,maxChars=list.length===1?44:30,segment=levels(s);
@@ -278,8 +281,9 @@ function buildFigure(p, list, opts={}){
  const split=t=>figureTracks(s).filter(v=>v.side===t);
  for(const [side,tracks] of [['left',split('left')],['right',split('right')]])for(let k=0;k<tracks.length;k++){
  const track=tracks[k], tx=side==='left'?origin-30+k*trackStride:x+158+k*trackStride;
- const height=sumBeds(s);
- bodies.push(text(tx+trackW/2,94,fit(track.name,18),'font-size="10" font-weight="700" text-anchor="middle"'));
+ const height=sumBeds(s),trackChars=Math.max(6,Math.floor((trackW-10)/((setting.font==='mono'?6.25:5.5)*space)));
+ const trackText=(label,size=9.5)=>label.length*size*scale*(setting.font==='mono'?.61:.56)>trackW-10?' textLength="'+(trackW-10)+'" lengthAdjust="spacingAndGlyphs"':'';
+ bodies.push(text(tx+trackW/2,top-6*space,fit(track.name,trackChars+7),'font-size="10" font-weight="700" text-anchor="middle"'+trackText(fit(track.name,trackChars+7),10)));
  if(height>0)bodies.push('<rect x="'+tx+'" y="'+z(height)+'" width="'+trackW+'" height="'+(bottom-z(height))+'" fill="none" stroke="#76837a" stroke-width=".75"/>');
  for(const [j,band] of track.bands.entries()){
   if(band.base>=height)continue;
@@ -287,16 +291,23 @@ function buildFigure(p, list, opts={}){
   const u=opts.interactive?' data-track="'+esc(track.id)+'" data-section="'+esc(s.id)+'" tabindex="0" role="button" aria-label="'+esc(track.name+': '+band.name)+'"':'';
   const boxColor=color?(j%2?'#edf4ed':'#e0eee3'):(j%2?'#f5f5f5':'#fff');
   bodies.push('<rect x="'+tx+'" y="'+yA+'" width="'+trackW+'" height="'+hh+'" fill="'+boxColor+'" stroke="#52625a" stroke-width=".8"'+u+'><title>'+esc(band.name+' · '+fmt(band.base)+'–'+fmt(band.top)+' '+p.unit+(band.age?' · '+band.age:''))+'</title></rect>');
-  const words=band.name.split(/\s+/);const wrapped=[''];for(const word of words){if((wrapped.at(-1)+' '+word).trim().length>17&&wrapped.at(-1))wrapped.push(word);else wrapped[wrapped.length-1]=(wrapped.at(-1)+' '+word).trim();}
-  const ageVisible=Boolean(band.age&&hh>=55),lines=hh>=37?Math.min(3,wrapped.length):hh>=17?1:0;
+  const words=band.name.split(/\s+/);const wrapped=[''];for(const word of words){if((wrapped.at(-1)+' '+word).trim().length>trackChars&&wrapped.at(-1))wrapped.push(word);else wrapped[wrapped.length-1]=(wrapped.at(-1)+' '+word).trim();}
+  const ageVisible=Boolean(band.age&&hh>=55*space),lines=hh>=37*space?Math.min(3,wrapped.length):hh>=17*space?1:0;
   const attr='font-size="9.5" text-anchor="middle" pointer-events="none" font-weight="650"';
-  if(lines){const start=cy-(lines-1)*5.5-(ageVisible?5:0)+3;
-   for(let n=0;n<lines;n++)bodies.push(text(tx+trackW/2,start+n*11,fit(n===lines-1&&wrapped.length>lines?wrapped[n]+'…':wrapped[n],18),attr));
-   if(ageVisible)bodies.push(text(tx+trackW/2,start+lines*11,fit(band.age,23),'font-size="8" text-anchor="middle" pointer-events="none" fill="#51645a"'));
+  if(lines){const start=cy-((lines-1)*5.5+(ageVisible?5:0)-3)*space;
+   for(let n=0;n<lines;n++){
+    const label=fit(n===lines-1&&wrapped.length>lines?wrapped[n]+'…':wrapped[n],trackChars+5);
+    bodies.push(text(tx+trackW/2,start+n*11*space,label,attr+trackText(label)));
+   }
+   if(ageVisible){
+    const age=fit(band.age,Math.ceil(trackChars*1.6));
+    bodies.push(text(tx+trackW/2,start+lines*11*space,age,'font-size="8" text-anchor="middle" pointer-events="none" fill="#51645a"'+trackText(age,8)));
+   }
   }
  }
  }
- bodies.push(text(x,77,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'));
+ const heading=text(centered?(i+.5)*lane:x,77*space,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'+(centered?' text-anchor="middle"':''));
+ if(centered&&list.length===1)singleSiteTitle=heading;else bodies.push(heading);
  bodies.push(line(axis,top,axis,bottom,'stroke="#596662" stroke-width="1"'));
  bodies.push(text(axis-7,top-5,unit,'font-size="11" font-weight="700" text-anchor="end"'));
  for(let j=Math.ceil((low-tick*1e-9)/tick),end=Math.floor((high+tick*1e-9)/tick);j<=end;j++){const y=Z(j*tick);bodies.push(line(axis-5,y,axis,y,'stroke="#596662"'),text(axis-8,y+4,fmt(j*tick),'text-anchor="end" font-size="10"'));}
@@ -331,7 +342,7 @@ function buildFigure(p, list, opts={}){
   if(dated.length)usedSymbols.set('date',{kind:'date',name:'Dated horizon'});
  }
  const ann=labels.concat(markerItems).sort((a,b)=>a.real-b.real);
- const gap=Math.min(27,Math.max(10,h/Math.max(1,ann.length)));let prior=top-gap;
+ const gap=Math.min(27*space,Math.max(10*space,h/Math.max(1,ann.length)));let prior=top-gap;
  for(const a of ann){a.y=Math.max(a.real,prior+gap);prior=a.y;}
  if(ann.length&&ann.at(-1).y>bottom){ann.at(-1).y=bottom;for(let j=ann.length-2;j>=0;j--)ann[j].y=Math.min(ann[j].y,ann[j+1].y-gap);}
  for(const a of ann){const mk=a.type!=='bed',mcolor=color?(a.type==='tie'?'#995418':'#24674f'):STROKE;
@@ -345,33 +356,45 @@ function buildFigure(p, list, opts={}){
  else if(a.type==='structure')shape='<path d="M'+(markerX-4)+' '+(a.real+3)+'l4-7 4 7z" fill="'+mcolor+'"/>';
  else shape='<circle cx="'+markerX+'" cy="'+a.real+'" r="2.3" fill="'+mcolor+'"/>';
  bodies.push(shape,text(labX,a.y+4,fit(a.name,maxChars),'font-size="10" fill="'+mcolor+'"'));
- }else{bodies.push(text(labX,a.y,fit(a.name,maxChars),'font-size="11" font-weight="700"'));if(gap>=23)bodies.push(text(labX,a.y+12,fit(a.sub,maxChars+6),'font-size="9" fill="#596662"'));}
+ }else{bodies.push(text(labX,a.y,fit(a.name,maxChars),'font-size="11" font-weight="700"'));if(gap>=23*space)bodies.push(text(labX,a.y+12*space,fit(a.sub,maxChars+6),'font-size="9" fill="#596662"'));}
  }
  }
  if(list.length>1)for(const points of ties.values()){const unique=points.filter(p=>points.filter(q=>q.i===p.i).length===1).sort((a,b)=>a.i-b.i);for(let i=1;i<unique.length;i++){const a=unique[i-1],b=unique[i];if(a.i!==b.i)tiesDraw.push(line(a.x,a.y,b.x,b.y,'stroke="'+(color?'#aa6829':'#676767')+'" stroke-dasharray="6 5" opacity=".68" data-tie="1"'))}}
  const visual=typeof renderVisualTies==='function'?renderVisualTies(p,visualGeometry,opts):{art:'',controls:''};
- const LW=opts.legendOnly?670:W,legendStart=opts.legendOnly?72:bottom+57,cell=192;
- const per=Math.max(1,Math.floor((LW-68)/cell));let legend='',y=legendStart;
- const legendTitle=label=>text(34,y-13,label,'font-size="10" font-weight="700" letter-spacing="1"');
- const lineLabel=(x,y,label)=>text(x,y,label,'font-size="10"'+(label.length>29?' textLength="'+Math.min(154,5*label.length)+'" lengthAdjust="spacingAndGlyphs"':''));
- if(used.size){
-  legend+=legendTitle('LITHOLOGY');
-  Array.from(used.values()).forEach(({id,label},i)=>{const x=34+(i%per)*cell,Y=y+Math.floor(i/per)*24;legend+='<rect x="'+x+'" y="'+(Y-11)+'" width="22" height="14" fill="url(#'+id+')" stroke="#39453f"/>'+lineLabel(x+29,Y,label);});
-  y+=Math.ceil(used.size/per)*24+15;
+ const LW=opts.legendOnly?Math.round(670*space):W;
+ const legendGroups=[
+  {label:'LITHOLOGY',rows:[...used.values()].map(({id,label})=>({label,draw:(x,y)=>'<rect x="'+x+'" y="'+(y-6)+'" width="22" height="12" fill="url(#'+id+')" stroke="#39453f" stroke-width=".85"/>'}))},
+  {label:'SYMBOLS',rows:typeof geologicGlyph==='function'?[...usedSymbols.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(({symbol,kind,name})=>({label:name,draw:(x,y)=>kind==='date'?datedHorizonSvgMark({real:y,detail:name},x+11,color?'#24674f':STROKE,true):geologicGlyph(symbol,kind,x+11,y,color,true)})):[]}
+ ].filter(g=>g.rows.length);
+ const boxW=Math.min(LW-68,Math.round(878*space)),boxX=centered?(LW-boxW)/2:34,boxY=opts.legendOnly?Math.round(60*space):bottom+Math.round(31*space);
+ const inset=17,rowH=24*space,cell=Math.min(boxW-2*inset,Math.round(185*space));
+ const per=Math.max(1,Math.floor((boxW-2*inset)/cell));
+ const titleAttr=centered?' text-anchor="middle"':'';
+ const boxLeft=boxX+inset,boxCenter=boxX+boxW/2,headingX=centered?boxCenter:boxLeft;
+ let y=boxY+16*space,legendBody='';
+ if(!opts.legendOnly&&legendGroups.length){
+  legendBody+=text(headingX,y+8*space,'Legend','font-size="13" font-weight="700"'+titleAttr);
+  y+=22*space;
  }
- if(usedSymbols.size&&typeof geologicGlyph==='function'){
-  legend+=legendTitle('SYMBOLS');
-  Array.from(usedSymbols.values()).sort((a,b)=>a.name.localeCompare(b.name)).forEach(({symbol,kind,name},i)=>{
-   const x=34+(i%per)*cell,Y=y+Math.floor(i/per)*24;
-   const glyph=kind==='date'?datedHorizonSvgMark({real:Y-4,detail:name},x+11,color?'#24674f':STROKE,true):geologicGlyph(symbol,kind,x+11,Y-4,color,true);
-   legend+=glyph+lineLabel(x+29,Y,name);
+ legendGroups.forEach((g,i)=>{
+  if(i){legendBody+=line(boxLeft,y-4*space,boxX+boxW-inset,y-4*space,'stroke="#aeb9b3" stroke-width=".65"');y+=9*space;}
+  legendBody+=text(headingX,y+6*space,g.label,'font-size="10" font-weight="700" letter-spacing=".9"'+titleAttr);
+  y+=16*space;
+  const columns=Math.min(per,g.rows.length),stride=(boxW-inset*2)/columns;
+  g.rows.forEach((item,k)=>{
+   const row=Math.floor(k/columns),rowCount=Math.min(columns,g.rows.length-row*columns);
+   const x=boxLeft+((k%columns)+(centered?(columns-rowCount)/2:0))*stride,Y=y+row*rowH+rowH/2;
+   const limit=stride-39,estimate=item.label.length*(10*scale)*(setting.font==='mono'?.61:.56);
+   const attr='font-size="10"'+(estimate>limit?' textLength="'+Math.round(limit)+'" lengthAdjust="spacingAndGlyphs"':'');
+   legendBody+=item.draw(x,Y)+text(x+30,Y+3*scale,item.label,attr);
   });
-  y+=Math.ceil(usedSymbols.size/per)*24+15;
- }
- if(!used.size&&opts.legendOnly){legend+=text(34,y,'No lithologies or symbols in the current figure.','font-size="12"');y+=28;}
- const H=y+10;
+  y+=Math.ceil(g.rows.length/columns)*rowH+1;
+ });
+ if(!legendGroups.length&&opts.legendOnly){legendBody+=text(headingX,y+12*space,'No lithologies or symbols in the current figure.','font-size="12"'+titleAttr);y+=28*space;}
+ const legend=legendBody?'<g data-figure-legend="true" role="group" aria-label="Figure legend"><rect x="'+boxX+'" y="'+boxY+'" width="'+boxW+'" height="'+(y-boxY+10*space)+'" rx="2" fill="#fff" stroke="#87938e" stroke-width=".8"/>'+legendBody+'</g>':'';
+ const H=Math.ceil(legend?y+26*space:bottom+26*space);
  const title=opts.legendOnly?'Figure legend':p.title;
- return '<svg xmlns="http://www.w3.org/2000/svg" width="'+LW+'" height="'+H+'" viewBox="0 0 '+LW+' '+H+'" aria-label="'+(opts.legendOnly?'Figure legend':'Stratigraphic figure')+'"><defs>'+defs.join('')+'</defs><rect width="100%" height="100%" fill="white"/><g fill="#182321" font-family="Arial, Helvetica, sans-serif">'+text(34,39,fit(title,Math.floor(LW/10)),'font-size="22" font-weight="700"')+(opts.legendOnly?'':tiesDraw.join('')+visual.art+bodies.join(''))+legend+(opts.legendOnly?'':visual.controls)+'</g></svg>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'+LW+'" height="'+H+'" viewBox="0 0 '+LW+' '+H+'" data-figure-align="'+(centered?'center':'left')+'" aria-label="'+(opts.legendOnly?'Figure legend':'Stratigraphic figure')+'"><defs>'+defs.join('')+'</defs><rect width="100%" height="100%" fill="white"/><g fill="#182321" font-family="'+esc(family)+'"'+styled+'>'+text(centered?LW/2:34,39*space,fit(title,Math.floor(LW/(12*space))),'font-size="22" font-weight="700"'+titleAttr)+(opts.legendOnly?'':datumLine+datumText+singleSiteTitle+'<g data-figure-body="true">'+tiesDraw.join('')+visual.art+bodies.join('')+visual.controls+'</g>')+legend+'</g></svg>';
 }
 
 /* Spreadsheet import. Source parsing and validation are separate from the dialog. */
@@ -917,7 +940,9 @@ function openDatedHorizons(initialDateId){
 }
 
 // Publication settings are independent of bed and interval measurements.
-const publicationDefaults={trackWidth:105,width:'auto',showTracks:true};
+const publicationDefaults={trackWidth:105,width:'auto',showTracks:true,alignment:'left',font:'sans',fontStyle:'regular',fontSize:11};
+const publicationFonts={sans:'Arial, Helvetica, sans-serif',serif:'Georgia, Times New Roman, serif',times:'Times New Roman, Times, serif',mono:'Courier New, Courier, monospace'};
+const publicationFontNames={sans:'Arial / sans-serif',serif:'Georgia / serif',times:'Times New Roman / serif',mono:'Courier New / monospace'};
 const publicationPresets={
  quick:{name:'Quick Column',settings:{trackWidth:95,width:'single',showTracks:false},theme:'mono',view:'single'},
  plate:{name:'Correlation Plate',settings:{trackWidth:120,width:'double',showTracks:true},theme:'color',view:'compare'}
@@ -925,8 +950,28 @@ const publicationPresets={
 const publicationKey='stratcolumn-layout-presets-v1';
 let publicationSessionPresets=[];
 function normalizePublication(raw){
- const n=Number(raw?.trackWidth);
- return {trackWidth:Number.isFinite(n)&&n>=65&&n<=185?Math.round(n):105,width:['single','double'].includes(raw?.width)?raw.width:'auto',showTracks:raw?.showTracks!==false};
+ const n=Number(raw?.trackWidth),size=Number(raw?.fontSize);
+ return {trackWidth:Number.isFinite(n)&&n>=65&&n<=185?Math.round(n):105,width:['single','double'].includes(raw?.width)?raw.width:'auto',showTracks:raw?.showTracks!==false,
+  alignment:raw?.alignment==='center'?'center':'left',font:Object.hasOwn(publicationFonts,raw?.font)?raw.font:'sans',
+  fontStyle:['italic','bold'].includes(raw?.fontStyle)?raw.fontStyle:'regular',fontSize:Number.isFinite(size)&&size>=8&&size<=16?Math.round(size):11};
+}
+function centeredFigureContent(svg){
+ if(svg?.getAttribute('data-figure-align')!=='center')return;
+ const g=svg.querySelector('[data-figure-body]');
+ if(!g)return;
+ const box=g.getBBox(), width=svg.viewBox.baseVal.width;
+ if(box.width>0&&box.width<width-16){
+  const dx=Math.round((width/2-box.x-box.width/2)*100)/100;
+  if(dx)g.setAttribute('transform','translate('+dx+' 0)');
+ }
+}
+function layoutFigureMarkup(svg){
+ if(!svg||!svg.includes('data-figure-align="center"')||typeof document==='undefined')return svg;
+ const host=document.createElement('div');
+ host.style.cssText='position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none';
+ host.setAttribute('aria-hidden','true');host.innerHTML=svg;document.body.append(host);
+ try{centeredFigureContent(host.firstElementChild);return host.firstElementChild.outerHTML;}
+ finally{host.remove();}
 }
 function publicationSVG(svg,settings){
  const mm={single:85,double:180}[settings?.width];
@@ -956,6 +1001,10 @@ function openPublication(){
  '<p class="hint">Pick a starting layout or adjust the figure. Your beds, labels, and ties stay as they are.</p>'+
  '<label for="publication-preset">Starting layout<select id="publication-preset"></select></label>'+
  '<div class="pair">'+sel('publication-style','Figure style',{mono:'Black & white',color:'Color + patterns'},p.theme)+sel('publication-view','Sections',{single:'Active section',compare:'Compare sites'},mode)+'</div>'+
+ '<div class="pair">'+sel('publication-alignment','Alignment',{left:'Left',center:'Centered'},'left')+
+ inp('publication-font-size','Label size (px)',11,'number','min="8" max="16" step="1" required')+'</div>'+
+ '<div class="pair">'+sel('publication-font','Typeface',publicationFontNames,'sans')+
+ sel('publication-font-style','Text style',{regular:'Regular',italic:'Italic',bold:'Bold'},'regular')+'</div>'+
  '<details id="publication-custom"><summary>Fine-tune the figure</summary>'+
  sel('publication-size','Publication figure width',{auto:'Automatic',single:'Single column · 85 mm',double:'Double column · 180 mm'},'auto')+
  '<p class="hint">Figure exports use the selected width. Raster export resolution is set in Export figure; print scaling depends on your print dialog.</p>'+
@@ -981,20 +1030,26 @@ function openPublication(){
   width.value=s.trackWidth;
   q('publication-size').value=s.width;
   q('publication-tracks').checked=s.showTracks;
+  q('publication-alignment').value=s.alignment;
+  q('publication-font').value=s.font;
+  q('publication-font-style').value=s.fontStyle;
+  q('publication-font-size').value=s.fontSize;
   q('publication-style').value=theme;
   q('publication-view').value=view;
  }
  function selection(){return {settings:normalizePublication({
-  width:q('publication-size').value,trackWidth:q('publication-track-width').value,showTracks:q('publication-tracks').checked
+  width:q('publication-size').value,trackWidth:q('publication-track-width').value,showTracks:q('publication-tracks').checked,
+  alignment:q('publication-alignment').value,font:q('publication-font').value,fontStyle:q('publication-font-style').value,fontSize:q('publication-font-size').valueAsNumber
  }),theme:q('publication-style').value,view:q('publication-view').value}}
  const current={settings:p.publication,theme:p.theme,view:mode};
  options();fields(current);
  preset.onchange=()=>{const key=preset.value;fields(key==='current'?current:publicationPresets[key]||saved[Number(key.slice(5))]||current);q('publication-feedback').textContent='';};
- for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-tracks'])q(id).onchange=()=>{
+ for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-tracks','publication-alignment','publication-font','publication-font-style','publication-font-size'])q(id).onchange=()=>{
   if(!preset.querySelector('[value="edited"]'))preset.add(new Option('Custom changes','edited'));
   preset.value='edited';
  };
  q('publication-save').onclick=()=>{
+  if(!q('publication-font-size').reportValidity())return;
   const name=q('publication-name').value.trim();
   if(!name){q('publication-feedback').textContent='Type a layout name to save these settings.';q('publication-name').focus();return;}
   const index=saved.findIndex(v=>v.name.toLowerCase()===name.toLowerCase());
@@ -1007,6 +1062,7 @@ function openPublication(){
   q('publication-feedback').textContent=local?'Layout saved. Apply it now or select it next time.':'Layout is available for this session only; browser storage is unavailable.';
  };
  q('publication-apply').onclick=()=>{
+  if(!q('publication-font-size').reportValidity())return;
   const {settings,theme,view}=selection();dlg.close();
   edit(()=>{p.publication=settings;p.theme=theme;mode=view;place=null;if(view==='single'&&panel==='correlate')panel='bed';},'Figure layout applied.');
  };
@@ -1051,7 +1107,7 @@ function geologicGlyph(symbol,kind,x,y,color,legend=false){
 }
 function exportGeologicLegend(){
  const f=figureArgs();
- return f.list.length?buildFigure(p,f.list,{...f.options,legendOnly:true}):'';
+ return f.list.length?layoutFigureMarkup(buildFigure(p,f.list,{...f.options,legendOnly:true})):'';
 }
 function openGeologicSymbolPicker(s,b){
  if(!s||!b)return;
@@ -1400,6 +1456,7 @@ function paint(keepInspector=false){
  $('canvas').innerHTML=figure.list.length?buildFigure(p,figure.list,{...figure.options,selected:panel==='bed'?bedId:undefined,interactive:true}):'<div class="empty">No sites can be shown with these selections. Check Included sites and Datum in Correlate.</div>';
  for(const id of ['export','export-legend'])$(id).disabled=!figure.list.length;
  const svg=$('canvas').querySelector('svg');
+ centeredFigureContent(svg);
  for(const node of svg?.querySelectorAll('[data-bed]')||[]){
   const change=e=>{
    if(place&&e.type==='click'){
@@ -1429,7 +1486,7 @@ function figureArgs(){
  const c=correlationPlan(p);
  return {list:c.sites,options:{shifts:c.shifts,datum:c.datums.find(d=>d.key===p.datum)?.label||p.datum,visualPick:typeof visualPick==='function'?visualPick():null}};
 }
-function exportFigure(physical=true){const f=figureArgs();if(!f.list.length)return '';const svg=buildFigure(p,f.list,f.options);return physical&&typeof publicationSVG==='function'?publicationSVG(svg,p.publication):svg;}
+function exportFigure(physical=true){const f=figureArgs();if(!f.list.length)return '';const svg=layoutFigureMarkup(buildFigure(p,f.list,f.options));return physical&&typeof publicationSVG==='function'?publicationSVG(svg,p.publication):svg;}
 function rockSelect(id,label,value,optional=false){
  let choices=optional?'<option value="">None</option>':'';
  for(const [group,keys] of Object.entries(ROCK_GROUPS))choices+='<optgroup label="'+escape(group)+'">'+opt(keys.map(k=>[k,LITH[k][0]]),value)+'</optgroup>';
@@ -1581,7 +1638,7 @@ paint();
  const defs=[
   ['Import beds','Section & beds','import-beds','paste spreadsheet excel csv upload data table'],
   ['Add a bed','Section & beds','add-bed','new layer strata add interval plus bed'],
-  ['Figure layout','Live column','layout','publication plate presets page size width print margins template'],
+  ['Figure layout','Live column','layout','publication plate presets page size width print margins template font typeface font size text style bold italic center centered align figure legend'],
   ['Dated horizons','Inspector → Ages','tab-ages','age date dating geochronology chronology ma uncertainty sample time time scale ics'],
   ['Draw a correlation','Inspector → Correlate','visual-tie-start','tie link match connect different sites uncertain dashed pinchout pinch out','correlate'],
   ['Name or label a bed','Inspector → Bed','bed-name','rename stratum title layer strata label text','bed'],
@@ -1613,8 +1670,6 @@ paint();
   ['Black & white or color','Live column','theme','monochrome grayscale grey black and white colour palette style'],
   ['Pattern library','Live column','pattern-set','standard fgdc simple hatches'],
   ['Export figure','Top bar','export','TIFF TIF EPS PNG PDF JPEG JPG SVG DPI publication presentation print vector illustrator editable graphic inkscape image'],
-  ['Export PNG','Live column','png','raster picture image download'],
-  ['Print or save PDF','Live column','print','publication paper pdf printing'],
   ['Export bed CSV','Section & beds','csv','download data spreadsheet excel csv'],
   ['Save editable project','Top bar','save','download backup save json'],
   ['Open a saved project','Top bar','open','load recover browse select file json'],
