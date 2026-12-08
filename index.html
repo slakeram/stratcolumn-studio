@@ -46,8 +46,13 @@ dialog .bar{margin-top:8px}
 #geometry-warnings{border:1px solid #e0c284;border-left:4px solid #a36c20;border-radius:8px;background:#fff5df;padding:9px 11px;margin:10px 0;color:#543b18;font-size:12px}
 #geometry-warnings button{padding:3px 7px;min-height:27px}
 #geometry-warnings summary{font-weight:650}
+
+#figure-export-dialog{width:min(440px,calc(100vw - 28px));border:1px solid #8eada2;border-radius:16px;padding:22px;color:#182321}
+#figure-export-dialog select{width:100%}
+#figure-export-dialog [hidden]{display:none}
+#export-feedback:not(:empty){margin:10px 0;color:#75451f}
 </style></head>
-<body><header class="top"><div class="brand"><span class="logo" aria-hidden="true">▤</span><div><strong>StratColumn Studio</strong><small>DESKTOP MEASURED-SECTION EDITOR · PREVIEW 0.4</small></div></div><div class="tool-search"><label class="sr" for="tool-query">Find a tool</label><input id="tool-query" type="search" placeholder="Find a tool…" autocomplete="off" aria-controls="tool-results" role="combobox" aria-expanded="false" aria-autocomplete="list"><kbd aria-hidden="true">⌘/Ctrl K</kbd><div id="tool-popover" hidden><div class="search-caption">TOOLS & SETTINGS</div><div id="tool-results" role="listbox" aria-label="Matching tools"></div><p id="tool-empty" hidden>No matching tools. Try “import”, “age”, or “PDF”.</p><div class="search-help">↑ ↓ choose · Enter jump · Esc close</div></div></div><div class="actions"><button id="open">Open file</button><button id="save">Save project</button><button id="undo" title="Undo last edit">↶ Undo</button><button id="redo" title="Redo last edit">↷ Redo</button><button id="export" class="primary">↓ Export SVG</button></div></header>
+<body><header class="top"><div class="brand"><span class="logo" aria-hidden="true">▤</span><div><strong>StratColumn Studio</strong><small>DESKTOP MEASURED-SECTION EDITOR · PREVIEW 0.5</small></div></div><div class="tool-search"><label class="sr" for="tool-query">Find a tool</label><input id="tool-query" type="search" placeholder="Find a tool…" autocomplete="off" aria-controls="tool-results" role="combobox" aria-expanded="false" aria-autocomplete="list"><kbd aria-hidden="true">⌘/Ctrl K</kbd><div id="tool-popover" hidden><div class="search-caption">TOOLS & SETTINGS</div><div id="tool-results" role="listbox" aria-label="Matching tools"></div><p id="tool-empty" hidden>No matching tools. Try “import”, “age”, or “PDF”.</p><div class="search-help">↑ ↓ choose · Enter jump · Esc close</div></div></div><div class="actions"><button id="open">Open file</button><button id="save">Save project</button><button id="undo" title="Undo last edit">↶ Undo</button><button id="redo" title="Redo last edit">↷ Redo</button><button id="export" class="primary" aria-haspopup="dialog">↓ Export figure</button></div></header>
 <p id="desktop-note" class="desktop-note">StratColumn Studio is designed for a computer. Open it on a desktop or laptop for editing.</p>
 <section class="quick-start" aria-label="Start a column">
 <div><h1>Start a column</h1><p>Measure upward from the base. Start blank, import a table, or try the editable example.</p></div>
@@ -63,7 +68,7 @@ dialog .bar{margin-top:8px}
 <div class="hint">Youngest at top · Drag to reorder or use Alt + ↑/↓.</div><div id="bed-list" class="bed-list"></div>
 <div class="extras"><button id="csv">Export bed CSV</button></div>
 </section>
-<section class="center" aria-label="Figure preview"><div class="canvas-head"><div><div class="eyebrow">02 / FIGURE</div><h2>Live column</h2></div><div class="canvas-actions"><label class="sr" for="theme">Figure style</label><select id="theme"><option value="mono">Black & white</option><option value="color">Color + patterns</option></select><label class="sr" for="pattern-set">Pattern library</label><select id="pattern-set"><option value="fgdc">FGDC where mapped</option><option value="simple">Simple hatches</option></select><button id="layout" title="Publication layout and presets">Layout</button><button id="png" title="Download an image at 3× resolution">PNG</button><button id="print" title="Print or save PDF from the print dialog">Print / PDF</button><button id="export-legend" title="Download the legend for this figure as an editable SVG">Legend SVG</button></div></div>
+<section class="center" aria-label="Figure preview"><div class="canvas-head"><div><div class="eyebrow">02 / FIGURE</div><h2>Live column</h2></div><div class="canvas-actions"><label class="sr" for="theme">Figure style</label><select id="theme"><option value="mono">Black & white</option><option value="color">Color + patterns</option></select><label class="sr" for="pattern-set">Pattern library</label><select id="pattern-set"><option value="fgdc">FGDC where mapped</option><option value="simple">Simple hatches</option></select><button id="layout" title="Publication layout and presets">Layout</button><button id="export-legend" title="Download the legend for this figure as an editable SVG">Legend SVG</button></div></div>
 <div id="geometry-warnings" role="region" aria-label="Measured-height warnings" hidden></div><div class="tip" id="tip">Click a bed in the figure to edit it.</div><div id="canvas" class="canvas"></div></section>
 <section class="inspector" aria-label="Bed and marker inspector"><div class="section-head"><div class="eyebrow">03 / REFINE</div><h2>Inspector</h2><p>Changes appear in the figure immediately.</p></div><nav class="mode-tabs" aria-label="Inspector tabs"><button id="tab-bed">Bed</button><button id="tab-tracks">Tracks</button><button id="tab-correlate">Correlate</button><button id="tab-ages" aria-haspopup="dialog">Ages</button></nav><div id="inspector"></div></section>
 </main><footer><span id="status" role="status" aria-live="polite">Ready</span><span>Desktop browser · Offline · No account required</span></footer><input type="file" id="file" accept=".json,.csv,text/csv,application/json" hidden>
@@ -952,8 +957,8 @@ function openPublication(){
  '<label for="publication-preset">Starting layout<select id="publication-preset"></select></label>'+
  '<div class="pair">'+sel('publication-style','Figure style',{mono:'Black & white',color:'Color + patterns'},p.theme)+sel('publication-view','Sections',{single:'Active section',compare:'Compare sites'},mode)+'</div>'+
  '<details id="publication-custom"><summary>Fine-tune the figure</summary>'+
- sel('publication-size','Publication SVG width',{auto:'Automatic',single:'Single column · 85 mm',double:'Double column · 180 mm'},'auto')+
- '<p class="hint">SVG uses the selected physical width. PNG uses the same proportions; print scaling also depends on your print dialog.</p>'+
+ sel('publication-size','Publication figure width',{auto:'Automatic',single:'Single column · 85 mm',double:'Double column · 180 mm'},'auto')+
+ '<p class="hint">Figure exports use the selected width. Raster export resolution is set in Export figure; print scaling depends on your print dialog.</p>'+
  sel('publication-track-width','Interval track width',{70:'Narrow',105:'Standard',120:'Roomy',150:'Wide'},105)+
  '<label for="publication-tracks" style="display:flex;flex-direction:row;align-items:center;gap:.5rem;margin:.6rem 0"><input type="checkbox" id="publication-tracks" style="width:1rem;height:1rem;min-height:0;margin:0"> Show interval tracks</label></details>'+
  '<details><summary>Save a reusable layout</summary>'+inp('publication-name','Layout name','','text','maxlength="48" placeholder="e.g. Lab report"')+
@@ -1201,6 +1206,153 @@ function renderGeometryWarnings(){
  };
 }
 
+// Raster exports use the identical offline SVG artwork, including fonts and hatch fills.
+const figureExportDpis=[150,300,600,1200];
+const figureExportFormats={svg:['SVG · Editable vector','image/svg+xml'],tiff:['TIFF · Lossless print image','image/tiff'],eps:['EPS · Print image','application/postscript'],png:['PNG · Lossless image','image/png'],pdf:['PDF · Figure page','application/pdf'],jpeg:['JPEG · Presentation image','image/jpeg'],print:['Print…',null]};
+function figureExportSize(svg,dpi){
+ const node=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+ const [, ,w,h]=(node.getAttribute('viewBox')||'').trim().split(/\s+/).map(Number);
+ if(!(w>0&&h>0))throw Error('The figure has no valid dimensions.');
+ const width=node.getAttribute('width')||'', inches=width.endsWith('mm')?parseFloat(width)/25.4:w/96;
+ const x=Math.max(1,Math.round(inches*dpi)), y=Math.max(1,Math.round(inches*h/w*dpi));
+ return {x,y,ptW:inches*72,ptH:inches*h/w*72};
+}
+async function figureExportCanvas(svg,size){
+ if(size.x>16384||size.y>16384||size.x*size.y>32000000)throw Error('This figure is too large at that resolution. Choose a lower DPI, a narrower layout, or editable SVG.');
+ const c=document.createElement('canvas');c.width=size.x;c.height=size.y;
+ const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});
+ if(!ctx)throw Error('Could not allocate the export image.');
+ const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(img,0,0,c.width,c.height);
+  return {c,ctx};
+ }finally{URL.revokeObjectURL(url);}
+}
+const figureExportText=new TextEncoder();
+const figBytes=s=>figureExportText.encode(s);
+async function figureExportZip(rgb){
+ return new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+}
+function figureExportTiff(z,w,h,dpi){
+ const header=new Uint8Array(192), v=new DataView(header.buffer);
+ header.set([73,73]);v.setUint16(2,42,true);v.setUint32(4,8,true);
+ const tags=[[256,4,1,w],[257,4,1,h],[258,3,3,170],[259,3,1,8],[262,3,1,2],[273,4,1,192],[277,3,1,3],[278,4,1,h],[279,4,1,z.byteLength],[282,5,1,176],[283,5,1,184],[284,3,1,1],[296,3,1,2]];
+ v.setUint16(8,tags.length,true);
+ tags.forEach(([tag,type,count,value],i)=>{const a=10+i*12;v.setUint16(a,tag,true);v.setUint16(a+2,type,true);v.setUint32(a+4,count,true);v.setUint32(a+8,value,true)});
+ for(const a of [170,172,174])v.setUint16(a,8,true);
+ for(const a of [176,184]){v.setUint32(a,dpi,true);v.setUint32(a+4,1,true);}
+ return new Blob([header,z],{type:'image/tiff'});
+}
+function figureExportPdf(z,{x,y,ptW,ptH}){
+ const w=ptW.toFixed(4),h=ptH.toFixed(4),draw=figBytes('q '+w+' 0 0 '+h+' 0 0 cm /Figure Do Q');
+ const parts=[], offsets=[0];let cursor=0;
+ function append(p){const b=typeof p==='string'?figBytes(p):p;parts.push(b);cursor+=b.byteLength;}
+ function object(id,...content){offsets[id]=cursor;append(id+' 0 obj\n');for(const p of content)append(p);append('\nendobj\n');}
+ append('%PDF-1.4\n');append(new Uint8Array([37,226,227,207,211,10]));
+ object(1,'<< /Type /Catalog /Pages 2 0 R >>');
+ object(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+ object(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Figure 4 0 R >> >> /Contents 5 0 R >>');
+ object(4,'<< /Type /XObject /Subtype /Image /Width '+x+' /Height '+y+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate false /Filter /FlateDecode /Length '+z.byteLength+' >>\nstream\n',z,'\nendstream');
+ object(5,'<< /Length '+draw.byteLength+' >>\nstream\n',draw,'\nendstream');
+ const xref=cursor;append('xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(a=>String(a).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+ return new Blob(parts,{type:'application/pdf'});
+}
+function figureExportAscii85(buffer){
+ const lines=[];let line='';
+ for(let i=0;i<buffer.length;i+=4){
+  const n=Math.min(4,buffer.length-i);
+  let v=buffer[i]*16777216+(buffer[i+1]||0)*65536+(buffer[i+2]||0)*256+(buffer[i+3]||0);
+  if(v===0&&n===4)line+='z';
+  else{let group='';for(let j=0;j<5;j++){group=String.fromCharCode(33+(v%85))+group;v=Math.floor(v/85)}line+=group.slice(0,n+1);}
+  if(line.length>=72){lines.push(line);line='';}
+ }
+ lines.push(line+'~>');return lines.join('\n');
+}
+function figureExportEps(z,{x,y,ptW,ptH}){
+ const w=ptW.toFixed(4),h=ptH.toFixed(4);
+ // Execute the procedure before the filter reads inline bytes from currentfile.
+ const eps='%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: StratColumn Studio\n%%BoundingBox: 0 0 '+Math.ceil(ptW)+' '+Math.ceil(ptH)+'\n%%HiResBoundingBox: 0 0 '+w+' '+h+'\n%%LanguageLevel: 3\n%%DocumentData: Clean7Bit\n%%EndComments\ngsave\n'+w+' '+h+' scale\n/DeviceRGB setcolorspace\n{ currentfile /ASCII85Decode filter /FlateDecode filter /FigureData exch def\n<< /ImageType 1 /Width '+x+' /Height '+y+' /BitsPerComponent 8 /Decode [0 1 0 1 0 1] /ImageMatrix ['+x+' 0 0 -'+y+' 0 '+y+'] /DataSource FigureData >> image\nFigureData closefile\n} exec\n';
+ return new Blob([eps,figureExportAscii85(z),'\ngrestore\n%%EOF\n'],{type:'application/postscript'});
+}
+function figureExportPng(blob,dpi,bytes){
+ const sig=[137,80,78,71,13,10,26,10];
+ if(!sig.every((v,i)=>bytes[i]===v))throw Error('The browser did not create a valid PNG.');
+ const chunk=new Uint8Array(21),v=new DataView(chunk.buffer), ppm=Math.round(dpi/.0254);
+ v.setUint32(0,9);chunk.set([112,72,89,115],4);v.setUint32(8,ppm);v.setUint32(12,ppm);chunk[16]=1;
+ let crc=-1;for(const b of chunk.subarray(4,17)){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}v.setUint32(17,(crc^-1)>>>0);
+ const parts=[blob.slice(0,33),chunk];let start=33;
+ for(let i=33;i+12<=bytes.length;){const length=new DataView(bytes.buffer,bytes.byteOffset+i,4).getUint32(0)+12;
+  if(length>bytes.length-i)throw Error('The browser created a truncated PNG.');
+  if(bytes[i+4]===112&&bytes[i+5]===72&&bytes[i+6]===89&&bytes[i+7]===115){parts.push(blob.slice(start,i));start=i+length;}
+  i+=length;
+ }parts.push(blob.slice(start));
+ return new Blob(parts,{type:'image/png'});
+}
+function figureExportJpeg(blob,dpi,bytes){
+ if(bytes[0]!==255||bytes[1]!==216)throw Error('The browser did not create a valid JPEG.');
+ let end=2; // Replace JFIF density if present; add a marker otherwise.
+ if(bytes[2]===255&&bytes[3]===224&&[74,70,73,70,0].every((v,i)=>bytes[6+i]===v)){
+  end=4+bytes[4]*256+bytes[5];
+ }
+ return new Blob([blob.slice(0,2),new Uint8Array([255,224,0,16,74,70,73,70,0,1,2,1,dpi>>8,dpi&255,dpi>>8,dpi&255,0,0]),blob.slice(end)],{type:'image/jpeg'});
+}
+async function figureExportFile(format,svg,dpi){
+ const size=figureExportSize(svg,dpi),{c,ctx}=await figureExportCanvas(svg,size);
+ try{
+  if(format==='png'||format==='jpeg'){
+   const blob=await new Promise(resolve=>c.toBlob(resolve,figureExportFormats[format][1],.97));
+   if(!blob)throw Error('The image could not be encoded. Try a lower DPI.');
+   const bytes=new Uint8Array(await blob.arrayBuffer());
+   return {size,blob:format==='png'?figureExportPng(blob,dpi,bytes):figureExportJpeg(blob,dpi,bytes)};
+  }
+  const rgba=ctx.getImageData(0,0,c.width,c.height).data,rgb=new Uint8Array(size.x*size.y*3);
+  for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}
+  const z=await figureExportZip(rgb);
+  const blob=format==='tiff'?figureExportTiff(z,size.x,size.y,dpi):format==='pdf'?figureExportPdf(z,size):figureExportEps(z,size);
+  return {size,blob};
+ }finally{c.width=1;c.height=1;}
+}
+let figureExportLastFormat='svg',figureExportLastDpi=600;
+function openFigureExport(){
+ const old=$('figure-export-dialog');if(old?.open)return;
+ const svg=exportFigure();if(!svg)return;
+ const name=slug(), dlg=document.createElement('dialog');
+ dlg.id='figure-export-dialog';dlg.setAttribute('aria-labelledby','figure-export-title');
+ dlg.innerHTML='<form method="dialog"><div class="bar"><h2 id="figure-export-title" class="grow">Export figure</h2><button aria-label="Close export">×</button></div></form>'+
+ sel('export-format','File type',Object.fromEntries(Object.entries(figureExportFormats).map(([k,v])=>[k,v[0]])),figureExportLastFormat)+
+ '<div id="export-resolution">'+sel('export-dpi','Resolution',Object.fromEntries(figureExportDpis.map(v=>[v,v+' DPI'+(v===600?' · Print default':'')])),String(figureExportLastDpi))+'</div>'+
+ '<p id="export-description" class="hint"></p><p id="export-feedback" class="hint" role="status"></p>'+button('download-figure','Download','class="primary"');
+ document.body.append(dlg);
+ const format=$('export-format'),dpi=$('export-dpi'),save=$('download-figure'),feedback=$('export-feedback');
+ function options(){
+  const f=format.value, raster=f!=='svg'&&f!=='print';$('export-resolution').hidden=!raster;
+  save.textContent=f==='print'?'Print figure':'Download '+(f==='jpeg'?'JPEG':f.toUpperCase());feedback.textContent='';
+  if(raster){
+   const m=figureExportSize(svg,Number(dpi.value));
+   $('export-description').textContent=m.x+' × '+m.y+' px · '+(m.ptW*25.4/72).toFixed(1)+' mm wide. '+(['pdf','eps'].includes(f)?'Contains a high-resolution image. For editable vector artwork, use SVG.':'Set the physical width in Layout.');
+  }else $('export-description').textContent=f==='svg'?'Editable vector artwork, with no DPI limit.':'Open the browser print dialog for page and scaling settings.';
+ }
+ format.onchange=dpi.onchange=options;options();
+ dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();format.focus();
+ save.onclick=async()=>{
+  const f=format.value,scale=Number(dpi.value);
+  figureExportLastFormat=f;figureExportLastDpi=scale;
+  if(f==='svg'){download(name+'.svg',svg,'image/svg+xml');dlg.close();status('Editable SVG downloaded.');return;}
+  if(f==='print'){dlg.close();$('canvas').innerHTML=svg;try{window.print()}finally{paint()}return;}
+  save.disabled=format.disabled=dpi.disabled=true;feedback.textContent='Preparing the figure…';
+  try{
+   // Render with natural SVG proportions; use the physical width for sizing the output.
+   const {size,blob}=await figureExportFile(f,svg,scale);
+   if(!dlg.open)return;
+   download(name+'.'+(f==='jpeg'?'jpg':f),blob,figureExportFormats[f][1]);
+   dlg.close();status(f.toUpperCase()+' downloaded: '+size.x+' × '+size.y+' px at '+scale+' DPI.');
+  }catch(err){if(dlg.open)feedback.textContent=err.message||'Could not export this figure.';}
+  finally{save.disabled=format.disabled=dpi.disabled=false;}
+ };
+}
+
 const $=id=>document.getElementById(id);
 const KEY='stratcolumn-studio-v1';
 let restored;try{const cached=localStorage.getItem(KEY);if(cached)restored=normalize(JSON.parse(cached))}catch{}
@@ -1249,7 +1401,7 @@ function paint(keepInspector=false){
  $('canvas').classList.toggle('single',mode==='single');
  const figure=figureArgs();
  $('canvas').innerHTML=figure.list.length?buildFigure(p,figure.list,{...figure.options,selected:panel==='bed'?bedId:undefined,interactive:true}):'<div class="empty">No sites can be shown with these selections. Check Included sites and Datum in Correlate.</div>';
- for(const id of ['export','png','print','export-legend'])$(id).disabled=!figure.list.length;
+ for(const id of ['export','export-legend'])$(id).disabled=!figure.list.length;
  const svg=$('canvas').querySelector('svg');
  for(const node of svg?.querySelectorAll('[data-bed]')||[]){
   const change=e=>{
@@ -1421,20 +1573,7 @@ $('file').onchange=async e=>{
 $('save').onclick=()=>{download(slug()+'.strat.json',JSON.stringify(p,null,2),'application/json');status('Project JSON downloaded. Reopen it to keep editing.')};
 $('csv').onclick=()=>{download(slug()+'-beds.csv',toCSV(p),'text/csv');status('Bed CSV downloaded. Use project JSON to preserve markers and colors.')};
 $('export-legend').onclick=()=>{const svg=exportGeologicLegend();if(!svg){status('There is nothing to show in the legend yet.');return;}download(slug()+'-legend.svg',svg,'image/svg+xml');status('Editable legend SVG downloaded.');};
-$('export').onclick=()=>{download(slug()+'.svg',exportFigure(),'image/svg+xml');status('Editable SVG downloaded.')};
-$('png').onclick=async()=>{
- const preview=exportFigure(false);
- const blob=new Blob([preview],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),img=new Image();const filename=slug()+'.png';
- try{
-  img.src=url;await img.decode();
-  const scale=Math.min(3,10000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
-  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-  const raster=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!raster)throw Error('Image was too large');
-  const a=document.createElement('a'),src=URL.createObjectURL(raster);a.href=src;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(src),1200);
-  status('PNG downloaded at '+c.width+' × '+c.height+' pixels.');
- }catch(err){status('Could not export PNG: '+err.message+'. Please use SVG.')}finally{URL.revokeObjectURL(url)}
-};
-$('print').onclick=()=>{$('canvas').innerHTML=exportFigure();try{window.print()}finally{paint()}};
+$('export').onclick=openFigureExport;
 $('new').onclick=()=>{if((restored||past.length)&&!confirm('Start a blank project? Save a project file first if you want to keep a copy.'))return;replace(normalize({title:'Untitled project',theme:'mono',sections:[{name:'Section 1',beds:[]}]}));$('add-bed').focus();status('New column ready. Add the oldest bed first.');};
 $('demo').onclick=()=>{if((restored||past.length)&&!confirm('Load the example? Save a project file first if you want to keep a copy.'))return;replace(demo(true));status('Editable Mill Creek example loaded. Start by clicking a bed in the figure.');};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&place){place=null;paint()}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,textarea,[contenteditable],dialog[open]')){e.preventDefault();e.shiftKey?history(future,past):history(past,future)}});
@@ -1476,7 +1615,7 @@ paint();
   ['Measurement units','Section & beds','units','convert metric meters metre centimetres centimeters foot feet imperial m cm ft units scale'],
   ['Black & white or color','Live column','theme','monochrome grayscale grey black and white colour palette style'],
   ['Pattern library','Live column','pattern-set','standard fgdc simple hatches'],
-  ['Export SVG','Top bar','export','vector illustrator editable graphic inkscape image'],
+  ['Export figure','Top bar','export','TIFF TIF EPS PNG PDF JPEG JPG SVG DPI publication presentation print vector illustrator editable graphic inkscape image'],
   ['Export PNG','Live column','png','raster picture image download'],
   ['Print or save PDF','Live column','print','publication paper pdf printing'],
   ['Export bed CSV','Section & beds','csv','download data spreadsheet excel csv'],
