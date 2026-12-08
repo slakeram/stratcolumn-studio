@@ -1208,7 +1208,7 @@ function renderGeometryWarnings(){
 
 // Raster exports use the identical offline SVG artwork, including fonts and hatch fills.
 const figureExportDpis=[150,300,600,1200];
-const figureExportFormats={svg:['SVG · Editable vector','image/svg+xml'],tiff:['TIFF · Lossless print image','image/tiff'],eps:['EPS · Print image','application/postscript'],png:['PNG · Lossless image','image/png'],pdf:['PDF · Figure page','application/pdf'],jpeg:['JPEG · Presentation image','image/jpeg'],print:['Print…',null]};
+const figureExportFormats={svg:['SVG','image/svg+xml'],tiff:['TIFF','image/tiff'],eps:['EPS','application/postscript'],png:['PNG','image/png'],pdf:['PDF','application/pdf'],jpeg:['JPEG','image/jpeg']};
 function figureExportSize(svg,dpi){
  const node=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
  const [, ,w,h]=(node.getAttribute('viewBox')||'').trim().split(/\s+/).map(Number);
@@ -1322,25 +1322,22 @@ function openFigureExport(){
  dlg.id='figure-export-dialog';dlg.setAttribute('aria-labelledby','figure-export-title');
  dlg.innerHTML='<form method="dialog"><div class="bar"><h2 id="figure-export-title" class="grow">Export figure</h2><button aria-label="Close export">×</button></div></form>'+
  sel('export-format','File type',Object.fromEntries(Object.entries(figureExportFormats).map(([k,v])=>[k,v[0]])),figureExportLastFormat)+
- '<div id="export-resolution">'+sel('export-dpi','Resolution',Object.fromEntries(figureExportDpis.map(v=>[v,v+' DPI'+(v===600?' · Print default':'')])),String(figureExportLastDpi))+'</div>'+
- '<p id="export-description" class="hint"></p><p id="export-feedback" class="hint" role="status"></p>'+button('download-figure','Download','class="primary"');
+ '<div id="export-resolution">'+sel('export-dpi','Resolution',Object.fromEntries(figureExportDpis.map(v=>[v,v+' DPI'])),String(figureExportLastDpi))+'</div>'+
+ '<p id="export-feedback" class="hint" role="status"></p><div class="bar">'+button('download-figure','Download','class="primary"')+button('print-figure','Print…','class="quiet"')+'</div>';
  document.body.append(dlg);
  const format=$('export-format'),dpi=$('export-dpi'),save=$('download-figure'),feedback=$('export-feedback');
  function options(){
-  const f=format.value, raster=f!=='svg'&&f!=='print';$('export-resolution').hidden=!raster;
-  save.textContent=f==='print'?'Print figure':'Download '+(f==='jpeg'?'JPEG':f.toUpperCase());feedback.textContent='';
-  if(raster){
-   const m=figureExportSize(svg,Number(dpi.value));
-   $('export-description').textContent=m.x+' × '+m.y+' px · '+(m.ptW*25.4/72).toFixed(1)+' mm wide. '+(['pdf','eps'].includes(f)?'Contains a high-resolution image. For editable vector artwork, use SVG.':'Set the physical width in Layout.');
-  }else $('export-description').textContent=f==='svg'?'Editable vector artwork, with no DPI limit.':'Open the browser print dialog for page and scaling settings.';
+  const f=format.value;
+  $('export-resolution').hidden=f==='svg';
+  save.textContent='Download '+f.toUpperCase();feedback.textContent='';
  }
  format.onchange=dpi.onchange=options;options();
  dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();format.focus();
+ $('print-figure').onclick=()=>{dlg.close();$('canvas').innerHTML=svg;try{window.print()}finally{paint()}};
  save.onclick=async()=>{
   const f=format.value,scale=Number(dpi.value);
   figureExportLastFormat=f;figureExportLastDpi=scale;
   if(f==='svg'){download(name+'.svg',svg,'image/svg+xml');dlg.close();status('Editable SVG downloaded.');return;}
-  if(f==='print'){dlg.close();$('canvas').innerHTML=svg;try{window.print()}finally{paint()}return;}
   save.disabled=format.disabled=dpi.disabled=true;feedback.textContent='Preparing the figure…';
   try{
    // Render with natural SVG proportions; use the physical width for sizing the output.
