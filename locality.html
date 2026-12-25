@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Locality chart · StratColumn Studio</title><style>
+*{box-sizing:border-box}body{margin:0;background:#edf2ee;color:#172825;font:14px/1.45 system-ui,sans-serif}header{background:white;padding:15px 22px;border-bottom:1px solid #d9e2dc;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}h1,h2,p{margin:0 0 8px}h1{font-size:22px}h2{font-size:17px}button,input,textarea,select{font:inherit;color:inherit;border:1px solid #d9e2dc;border-radius:7px;background:white;min-width:0;padding:7px}button{cursor:pointer;font-weight:650}button.primary{background:#194f3f;color:white}button:disabled{opacity:.45;cursor:default}.hint{color:#52675f;font-size:12px}a{color:#194f3f}.bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}main{display:grid;grid-template-columns:minmax(520px,1fr) minmax(340px,1fr);gap:16px;padding:18px}section{min-width:0;background:white;border:1px solid #d9e2dc;border-radius:10px;padding:16px}label{display:block;font-weight:650;font-size:12px}label input,label select{display:block;width:100%;margin-top:4px}.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}table{width:100%;table-layout:fixed;border-collapse:collapse}th,td{padding:5px 3px;border-bottom:1px solid #d9e2dc;text-align:left;vertical-align:top}th{font-size:11px}td input,td textarea{width:100%;font-size:12px}td textarea{resize:vertical}td button{padding:4px 6px;margin:1px}.preview{background:#e3ebe5;padding:14px;overflow:auto;border-radius:8px;min-height:300px}.preview svg{display:block;margin:auto;max-width:100%;height:auto;background:white}.export{margin:12px 0}.export label{flex:1;min-width:100px}@media(max-width:920px){main{grid-template-columns:1fr}}@media print{header,.editor,.export,.screen{display:none!important}main{display:block;padding:0}section,.preview{border:0;background:white;padding:0}}
+</style></head><body><header><div><a href="./">← Measured columns</a><h1>Locality chart</h1><p class="hint">StratColumn Studio · Schematic stratigraphy without measured beds</p></div><div class="bar"><button id="new">New chart</button><button id="example">Try example</button><button id="open">Open chart</button><button id="save">Save chart</button></div></header><main><section class="editor"><h2>1. Add stratigraphic names</h2><p class="hint">Youngest at top. Add an interval whenever the age or formation changes. Adjacent repeated names merge automatically in the first three columns. In the last column type a locality, member or horizon; separate multiple names with new lines. No thickness is required.</p><label>Figure title (optional)<input id="title" maxlength="100"></label><div class="fields" id="headers"></div><table><colgroup><col><col><col><col style="width:26%"><col style="width:82px"></colgroup><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><button id="add" class="primary" style="margin-top:12px">+ Interval</button><details style="margin-top:12px"><summary>Figure options</summary><div class="fields"><label>Label size<select id="size"><option>14</option><option selected>17</option><option>21</option></select></label><label>Font<select id="font"><option>Arial</option><option>Times New Roman</option><option>Georgia</option></select></label><label>Age labels<select id="vertical"><option value="true">Vertical</option><option value="false">Horizontal</option></select></label><label>Locality divisions<select id="border"><option value="false">None</option><option value="true">Row lines</option></select></label></div></details></section><section><h2 class="screen">2. Preview and export</h2><div class="preview" id="preview"></div><div class="bar export"><label>File type<select id="format"><option value="svg">SVG</option><option value="tiff">TIFF</option><option value="eps">EPS</option><option value="png">PNG</option><option value="pdf">PDF</option><option value="jpeg">JPEG</option></select></label><label id="resolution" hidden>Resolution<select id="dpi"><option>150</option><option>300</option><option selected>600</option><option>1200</option></select></label><button id="export" class="primary">Download SVG</button><button id="print">Print</button></div><p class="hint screen" id="status" role="status"></p></section></main><input type="file" accept=".json,application/json" id="file" hidden><script>
+const figureExportDpis=[150,300,600,1200];
+const figureExportFormats={svg:['SVG','image/svg+xml'],tiff:['TIFF','image/tiff'],eps:['EPS','application/postscript'],png:['PNG','image/png'],pdf:['PDF','application/pdf'],jpeg:['JPEG','image/jpeg']};
+function figureExportSize(svg,dpi){
+ const node=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+ const [, ,w,h]=(node.getAttribute('viewBox')||'').trim().split(/\s+/).map(Number);
+ if(!(w>0&&h>0))throw Error('The figure has no valid dimensions.');
+ const width=node.getAttribute('width')||'', inches=width.endsWith('mm')?parseFloat(width)/25.4:w/96;
+ const x=Math.max(1,Math.round(inches*dpi)), y=Math.max(1,Math.round(inches*h/w*dpi));
+ return {x,y,ptW:inches*72,ptH:inches*h/w*72};
+}
+async function figureExportCanvas(svg,size){
+ if(size.x>16384||size.y>16384||size.x*size.y>32000000)throw Error('This figure is too large at that resolution. Choose a lower DPI, a narrower layout, or editable SVG.');
+ const c=document.createElement('canvas');c.width=size.x;c.height=size.y;
+ const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});
+ if(!ctx)throw Error('Could not allocate the export image.');
+ const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(img,0,0,c.width,c.height);
+  return {c,ctx};
+ }finally{URL.revokeObjectURL(url);}
+}
+const figureExportText=new TextEncoder();
+const figBytes=s=>figureExportText.encode(s);
+async function figureExportZip(rgb){
+ return new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+}
+function figureExportTiff(z,w,h,dpi){
+ const header=new Uint8Array(192), v=new DataView(header.buffer);
+ header.set([73,73]);v.setUint16(2,42,true);v.setUint32(4,8,true);
+ const tags=[[256,4,1,w],[257,4,1,h],[258,3,3,170],[259,3,1,8],[262,3,1,2],[273,4,1,192],[277,3,1,3],[278,4,1,h],[279,4,1,z.byteLength],[282,5,1,176],[283,5,1,184],[284,3,1,1],[296,3,1,2]];
+ v.setUint16(8,tags.length,true);
+ tags.forEach(([tag,type,count,value],i)=>{const a=10+i*12;v.setUint16(a,tag,true);v.setUint16(a+2,type,true);v.setUint32(a+4,count,true);v.setUint32(a+8,value,true)});
+ for(const a of [170,172,174])v.setUint16(a,8,true);
+ for(const a of [176,184]){v.setUint32(a,dpi,true);v.setUint32(a+4,1,true);}
+ return new Blob([header,z],{type:'image/tiff'});
+}
+function figureExportPdf(z,{x,y,ptW,ptH}){
+ const w=ptW.toFixed(4),h=ptH.toFixed(4),draw=figBytes('q '+w+' 0 0 '+h+' 0 0 cm /Figure Do Q');
+ const parts=[], offsets=[0];let cursor=0;
+ function append(p){const b=typeof p==='string'?figBytes(p):p;parts.push(b);cursor+=b.byteLength;}
+ function object(id,...content){offsets[id]=cursor;append(id+' 0 obj\n');for(const p of content)append(p);append('\nendobj\n');}
+ append('%PDF-1.4\n');append(new Uint8Array([37,226,227,207,211,10]));
+ object(1,'<< /Type /Catalog /Pages 2 0 R >>');
+ object(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+ object(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Figure 4 0 R >> >> /Contents 5 0 R >>');
+ object(4,'<< /Type /XObject /Subtype /Image /Width '+x+' /Height '+y+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate false /Filter /FlateDecode /Length '+z.byteLength+' >>\nstream\n',z,'\nendstream');
+ object(5,'<< /Length '+draw.byteLength+' >>\nstream\n',draw,'\nendstream');
+ const xref=cursor;append('xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(a=>String(a).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+ return new Blob(parts,{type:'application/pdf'});
+}
+function figureExportAscii85(buffer){
+ const lines=[];let line='';
+ for(let i=0;i<buffer.length;i+=4){
+  const n=Math.min(4,buffer.length-i);
+  let v=buffer[i]*16777216+(buffer[i+1]||0)*65536+(buffer[i+2]||0)*256+(buffer[i+3]||0);
+  if(v===0&&n===4)line+='z';
+  else{let group='';for(let j=0;j<5;j++){group=String.fromCharCode(33+(v%85))+group;v=Math.floor(v/85)}line+=group.slice(0,n+1);}
+  if(line.length>=72){lines.push(line);line='';}
+ }
+ lines.push(line+'~>');return lines.join('\n');
+}
+function figureExportEps(z,{x,y,ptW,ptH}){
+ const w=ptW.toFixed(4),h=ptH.toFixed(4);
+ // Execute the procedure before the filter reads inline bytes from currentfile.
+ const eps='%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: StratColumn Studio\n%%BoundingBox: 0 0 '+Math.ceil(ptW)+' '+Math.ceil(ptH)+'\n%%HiResBoundingBox: 0 0 '+w+' '+h+'\n%%LanguageLevel: 3\n%%DocumentData: Clean7Bit\n%%EndComments\ngsave\n'+w+' '+h+' scale\n/DeviceRGB setcolorspace\n{ currentfile /ASCII85Decode filter /FlateDecode filter /FigureData exch def\n<< /ImageType 1 /Width '+x+' /Height '+y+' /BitsPerComponent 8 /Decode [0 1 0 1 0 1] /ImageMatrix ['+x+' 0 0 -'+y+' 0 '+y+'] /DataSource FigureData >> image\nFigureData closefile\n} exec\n';
+ return new Blob([eps,figureExportAscii85(z),'\ngrestore\n%%EOF\n'],{type:'application/postscript'});
+}
+function figureExportPng(blob,dpi,bytes){
+ const sig=[137,80,78,71,13,10,26,10];
+ if(!sig.every((v,i)=>bytes[i]===v))throw Error('The browser did not create a valid PNG.');
+ const chunk=new Uint8Array(21),v=new DataView(chunk.buffer), ppm=Math.round(dpi/.0254);
+ v.setUint32(0,9);chunk.set([112,72,89,115],4);v.setUint32(8,ppm);v.setUint32(12,ppm);chunk[16]=1;
+ let crc=-1;for(const b of chunk.subarray(4,17)){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}v.setUint32(17,(crc^-1)>>>0);
+ const parts=[blob.slice(0,33),chunk];let start=33;
+ for(let i=33;i+12<=bytes.length;){const length=new DataView(bytes.buffer,bytes.byteOffset+i,4).getUint32(0)+12;
+  if(length>bytes.length-i)throw Error('The browser created a truncated PNG.');
+  if(bytes[i+4]===112&&bytes[i+5]===72&&bytes[i+6]===89&&bytes[i+7]===115){parts.push(blob.slice(start,i));start=i+length;}
+  i+=length;
+ }parts.push(blob.slice(start));
+ return new Blob(parts,{type:'image/png'});
+}
+function figureExportJpeg(blob,dpi,bytes){
+ if(bytes[0]!==255||bytes[1]!==216)throw Error('The browser did not create a valid JPEG.');
+ let end=2; // Replace JFIF density if present; add a marker otherwise.
+ if(bytes[2]===255&&bytes[3]===224&&[74,70,73,70,0].every((v,i)=>bytes[6+i]===v)){
+  end=4+bytes[4]*256+bytes[5];
+ }
+ return new Blob([blob.slice(0,2),new Uint8Array([255,224,0,16,74,70,73,70,0,1,2,1,dpi>>8,dpi&255,dpi>>8,dpi&255,0,0]),blob.slice(end)],{type:'image/jpeg'});
+}
+async function figureExportFile(format,svg,dpi){
+ const size=figureExportSize(svg,dpi),{c,ctx}=await figureExportCanvas(svg,size);
+ try{
+  if(format==='png'||format==='jpeg'){
+   const blob=await new Promise(resolve=>c.toBlob(resolve,figureExportFormats[format][1],.97));
+   if(!blob)throw Error('The image could not be encoded. Try a lower DPI.');
+   const bytes=new Uint8Array(await blob.arrayBuffer());
+   return {size,blob:format==='png'?figureExportPng(blob,dpi,bytes):figureExportJpeg(blob,dpi,bytes)};
+  }
+  const rgba=ctx.getImageData(0,0,c.width,c.height).data,rgb=new Uint8Array(size.x*size.y*3);
+  for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}
+  const z=await figureExportZip(rgb);
+  const blob=format==='tiff'?figureExportTiff(z,size.x,size.y,dpi):format==='pdf'?figureExportPdf(z,size):figureExportEps(z,size);
+  return {size,blob};
+ }finally{c.width=1;c.height=1;}
+}
+
+const $=id=>document.getElementById(id),KEY='stratcolumn-locality-v1',esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const blank=()=>({type:'stratcolumn-locality',version:1,title:'',headers:['Period','Age','Formation','Locality / member'],rows:[['','','','']],size:17,font:'Arial',vertical:true,border:false});
+const example=()=>({...blank(),rows:[['Period A','Younger age','Upper formation','Locality 1'],['Period A','Younger age','Middle formation','Locality 2\nLocality 3'],['Period A','Older age','Middle formation',''],['Period A','Older age','Lower formation','Locality 4']]});
+function normalize(o){if(!o||o.type!=='stratcolumn-locality'||o.version!==1||!Array.isArray(o.rows)||!o.rows.length||o.rows.length>100||o.rows.some(r=>!Array.isArray(r)||r.length!==4||r.some(t=>typeof t!=='string')))throw Error('Choose a Locality chart JSON file (1–100 intervals).');const b=blank();return {...b,title:String(o.title||'').slice(0,100),headers:b.headers.map((v,i)=>String(o.headers?.[i]??v).slice(0,35)),rows:o.rows.map(r=>r.map(t=>t.slice(0,250))),size:[14,17,21].includes(o.size)?o.size:17,font:['Arial','Times New Roman','Georgia'].includes(o.font)?o.font:'Arial',vertical:o.vertical!==false,border:o.border===true}}
+let data=blank();try{const cached=localStorage.getItem(KEY);if(cached)data=normalize(JSON.parse(cached))}catch{}
+function status(s){$('status').textContent=s}
+function wrap(s,n){return String(s).split('\n').flatMap(l=>{const out=[];while(l.length>n){let j=l.lastIndexOf(' ',n);if(j<=0)j=n;out.push(l.slice(0,j));l=l.slice(j).trimStart()}out.push(l);return out})}
+function chart(d){const f=d.size,w=d.vertical?[f*4.6,f*5.4,f*13,f*14]:[f*10,f*10,f*13,f*14],x=[24];w.forEach((v,i)=>x.push(x[i]+v));const cap=i=>Math.max(6,Math.floor((w[i]-18)/(f*.65))),heads=d.headers.map((v,i)=>wrap(v,cap(i))),hh=Math.max(34,...heads.map(a=>a.length*f*1.25+14)),W=x[4]+24,title=wrap(d.title,Math.floor(W/(f*.65))),th=d.title?title.length*f*1.25+18:0,y=[24+th+hh];const groups=[[],[],[]];for(let c=0;c<3;c++)for(let i=0;i<d.rows.length;){let j=i+1;while(j<d.rows.length&&d.rows[j][c]===d.rows[i][c])j++;groups[c].push([i,j,d.rows[i][c]]);i=j}
+const heights=d.rows.map(r=>Math.max(f*3.3,...r.map((v,i)=>d.vertical&&i<2?0:wrap(v,cap(i)).length*f*1.25+18)));if(d.vertical)for(let c=0;c<2;c++)for(const [a,b,v] of groups[c]){const want=v.length*f*.7+18,have=heights.slice(a,b).reduce((p,q)=>p+q,0);if(want>have)for(let i=a;i<b;i++)heights[i]+=(want-have)/(b-a)}
+heights.forEach((v,i)=>y.push(y[i]+v));const H=y.at(-1)+f*2.1;const rect=(a,b,c,e)=>'<rect x="'+a+'" y="'+b+'" width="'+c+'" height="'+e+'" fill="none" stroke="#111" stroke-width="1.15"/>';const label=(ls,a,b,rot=false,bold=false)=>'<text text-anchor="middle"'+(rot?' transform="rotate(-90 '+a+' '+b+')"':'')+(bold?' font-weight="bold"':'')+'>'+ls.map((v,i)=>'<tspan x="'+a+'" y="'+(b+(i-(ls.length-1)/2)*f*1.25+f*.34)+'">'+esc(v)+'</tspan>').join('')+'</text>';let s='<svg xmlns="http://www.w3.org/2000/svg" width="'+W/4+'mm" height="'+H/4+'mm" viewBox="0 0 '+W+' '+H+'" font-family="'+esc(d.font)+'" font-size="'+f+'"><rect width="100%" height="100%" fill="white"/>';if(d.title)s+=label(title,W/2,24+th/2,false,true);heads.forEach((a,i)=>s+=rect(x[i],y[0]-hh,w[i],hh)+label(a,x[i]+w[i]/2,y[0]-hh/2,false,true));groups.forEach((gs,c)=>gs.forEach(([a,b,v])=>s+=rect(x[c],y[a],w[c],y[b]-y[a])+label(d.vertical&&c<2?[v]:wrap(v,cap(c)),x[c]+w[c]/2,(y[a]+y[b])/2,d.vertical&&c<2)));s+=rect(x[3],y[0],w[3],y.at(-1)-y[0]);d.rows.forEach((r,i)=>{if(d.border&&i)s+='<path d="M'+x[3]+' '+y[i]+'H'+x[4]+'" stroke="#111" fill="none"/>';s+=label(wrap(r[3],cap(3)),x[3]+w[3]/2,(y[i]+y[i+1])/2)});return s+'<text x="'+x[0]+'" y="'+(H-f*.55)+'" font-size="'+f*.72+'" fill="#333">Schematic · not to scale</text></svg>'}
+function preview(){$('head').innerHTML=data.headers.map(v=>'<th>'+esc(v)+'</th>').join('')+'<th>Order</th>';$('preview').innerHTML=chart(data);try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}}
+function render(){$('title').value=data.title;for(let i=0;i<4;i++)$('h'+i).value=data.headers[i];for(const k of ['size','font','vertical','border'])$(k).value=String(data[k]);$('rows').innerHTML=data.rows.map((r,i)=>'<tr>'+r.map((v,c)=>'<td>'+(c===3?'<textarea rows="2"':'<input')+' maxlength="250" data-row="'+i+'" data-col="'+c+'" aria-label="Interval '+(i+1)+', column '+(c+1)+'"'+(c===3?'>'+esc(v)+'</textarea>':' value="'+esc(v)+'">')+'</td>').join('')+'<td><button data-action="up" data-i="'+i+'" aria-label="Move interval up" '+(!i?'disabled':'')+'>↑</button><button data-action="down" data-i="'+i+'" aria-label="Move interval down" '+(i===data.rows.length-1?'disabled':'')+'>↓</button><button data-action="delete" data-i="'+i+'" aria-label="Delete interval" '+(data.rows.length===1?'disabled':'')+'>×</button></td></tr>').join('');$('add').disabled=data.rows.length>=100;preview()}
+$('headers').innerHTML=[0,1,2,3].map(i=>'<label>Column '+(i+1)+'<input maxlength="35" id="h'+i+'"></label>').join('');
+$('rows').oninput=e=>{const t=e.target;if(t.dataset.row!==undefined){data.rows[+t.dataset.row][+t.dataset.col]=t.value;preview()}};
+$('rows').onclick=e=>{const b=e.target.closest('button[data-action]');if(!b)return;const i=+b.dataset.i,j=i+(b.dataset.action==='up'?-1:1);if(b.dataset.action==='delete'){if(data.rows.length>1)data.rows.splice(i,1)}else if(j>=0&&j<data.rows.length)[data.rows[i],data.rows[j]]=[data.rows[j],data.rows[i]];render()};
+$('add').onclick=()=>{if(data.rows.length<100){data.rows.push(['','','','']);render();$('rows').lastElementChild.querySelector('input').focus()}};
+$('title').oninput=e=>{data.title=e.target.value;preview()};for(let i=0;i<4;i++)$('h'+i).oninput=e=>{data.headers[i]=e.target.value;preview()};for(const k of ['size','font','vertical','border'])$(k).onchange=e=>{data[k]=k==='size'?+e.target.value:k==='font'?e.target.value:e.target.value==='true';preview()};
+function replace(d){if(data.rows.some(r=>r.some(Boolean))&&!confirm('Replace this chart? Save it first if you want to keep it.'))return;data=d;render()}$('new').onclick=()=>replace(blank());$('example').onclick=()=>replace(example());
+function download(name,content,type){const u=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500)}const slug=()=>data.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,55)||'locality-chart';
+$('save').onclick=()=>download(slug()+'.json',JSON.stringify(data,null,2),'application/json');$('open').onclick=()=>$('file').click();$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{replace(normalize(JSON.parse(await file.text())));status('Chart file read.')}catch(err){status(err.message)}finally{e.target.value=''}};
+$('format').onchange=()=>{$('resolution').hidden=$('format').value==='svg';$('export').textContent='Download '+$('format').value.toUpperCase()};$('print').onclick=()=>window.print();$('export').onclick=async()=>{const f=$('format').value,dpi=+$('dpi').value,svg=chart(data),name=slug();if(f==='svg'){download(name+'.svg',svg,'image/svg+xml');status('Editable SVG downloaded.');return}$('export').disabled=true;status('Preparing figure…');try{const {size,blob}=await figureExportFile(f,svg,dpi);download(name+'.'+(f==='jpeg'?'jpg':f),blob,figureExportFormats[f][1]);status(f.toUpperCase()+' downloaded: '+size.x+' × '+size.y+' px at '+dpi+' DPI.')}catch(err){status(err.message)}finally{$('export').disabled=false}};render();
+</script></body></html>
