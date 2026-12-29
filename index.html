@@ -147,9 +147,18 @@ function normalize(raw){
  if(typeof normalizeVisualTies==='function')p.visualTies=normalizeVisualTies(raw,p);
  return p;
 }
+// Widths are presentation-only SVG units; null follows the figure-wide default.
+function normalizeTrackWidth(value){
+ if(value===null||value===undefined||String(value).trim()==='')return null;
+ const n=Number(value);return Number.isFinite(n)&&n>=65&&n<=240?Math.round(n):null;
+}
+function normalizeLithologyWidth(value){
+ const n=Number(value);return Number.isFinite(n)&&n>=70&&n<=220?Math.round(n):117;
+}
+function lithologyWidthFactor(settings){return normalizeLithologyWidth(settings?.lithologyWidth)/117;}
 function normalizeTracks(raw){
  return (Array.isArray(raw)?raw:[]).slice(0,6).map(t=>({
- id:uid(),name:txt(t?.name,48).trim()||'Untitled track',side:t?.side==='right'?'right':'left',
+ id:uid(),name:txt(t?.name,48).trim()||'Untitled track',side:t?.side==='right'?'right':'left',width:normalizeTrackWidth(t?.width),
  bands:(Array.isArray(t?.bands)?t.bands:[]).flatMap(b=>{
   if(!b||!String(b.base??'').trim()||!String(b.top??'').trim())return [];
   const base=Number(b.base),top=Number(b.top);
@@ -294,14 +303,15 @@ function orderLegendRows(rows,order){
  return [...rows].sort((a,b)=>(ranks.get(a.key)??Infinity)-(ranks.get(b.key)??Infinity));
 }
 function buildFigure(p, list, opts={}){
- const setting=p.publication||{},unit=esc(p.unit),color=p.theme==='color',trackW=setting.trackWidth||105,trackGap=5;
+ const setting=p.publication||{},unit=esc(p.unit),color=p.theme==='color',defaultTrackW=setting.trackWidth||105,trackGap=5,lithScale=lithologyWidthFactor(setting),lithDelta=Math.ceil(151*(lithScale-1));
  const scale=(setting.fontSize||11)/11,space=Math.max(1,scale),centered=setting.alignment==='center';
  const family=typeof publicationFonts==='object'?publicationFonts[setting.font]||publicationFonts.sans:'Arial, Helvetica, sans-serif';
  const styled=(setting.fontStyle==='italic'?' font-style="italic"':setting.fontStyle==='bold'?' font-weight="700"':'');
  const figureTracks=s=>p.publication?.showTracks===false?[]:(s.tracks||[]);
- const count=(s,side)=>figureTracks(s).filter(t=>t.side===side).length;
- const leftMax=Math.max(0,...list.map(s=>count(s,'left'))),rightMax=Math.max(0,...list.map(s=>count(s,'right')));
- const lane=(list.length===1?620:435)+Math.round(Math.ceil((space-1)*(list.length===1?290:195)))+(leftMax+rightMax)*(trackW+trackGap);
+ const trackWidth=t=>normalizeTrackWidth(t.width)??defaultTrackW;
+ const sideSpan=(s,side)=>figureTracks(s).filter(t=>t.side===side).reduce((sum,t)=>sum+trackWidth(t)+trackGap,0);
+ const leftSpan=Math.max(0,...list.map(s=>sideSpan(s,'left'))),rightSpan=Math.max(0,...list.map(s=>sideSpan(s,'right')));
+ const lane=(list.length===1?620:435)+Math.round(Math.ceil((space-1)*(list.length===1?290:195)))+leftSpan+rightSpan+lithDelta;
  const W=lane*list.length;
  const title=opts.legendOnly?'Figure legend':p.title,titleW=opts.legendOnly?Math.round(670*space):W;
  const titleLines=wrapFigureTitle(title,titleW-76,22*scale,family,setting.fontStyle==='italic'),titleLineHeight=27*space,titleExtra=(titleLines.length-1)*titleLineHeight;
@@ -328,12 +338,12 @@ function buildFigure(p, list, opts={}){
  const tick=niceStep(total/7);
  if(opts.datum){const y=Z(0);datumLine=line(28,y,W-28,y,'stroke="#527569" stroke-dasharray="3 4" data-datum="1"');datumText=text(centered?W/2:34,58*space+titleExtra,'Datum: '+opts.datum+' (0 '+p.unit+')','font-size="10" fill="#52675f"'+(centered?' text-anchor="middle"':''));}
  for(let i=0;i<list.length;i++){
- const s=list[i],z=v=>Z(v+shift(s)),trackStride=trackW+trackGap,origin=i*lane+(list.length===1?100:55);
- const x=origin+leftMax*trackStride,axis=x-19,markerX=x+162+rightMax*trackStride,labX=markerX+23,maxChars=list.length===1?44:30,segment=levels(s);
- visualGeometry.set(s.id,{s,x,z,i});
+ const s=list[i],z=v=>Z(v+shift(s)),origin=i*lane+(list.length===1?100:55);
+ const x=origin+leftSpan,axis=x-19,markerX=x+162+lithDelta+rightSpan,labX=markerX+23,maxChars=list.length===1?44:30,segment=levels(s);
+ visualGeometry.set(s.id,{s,x,z,i,lithScale});
  const split=t=>figureTracks(s).filter(v=>v.side===t);
  for(const [side,tracks] of [['left',split('left')],['right',split('right')]])for(let k=0;k<tracks.length;k++){
- const track=tracks[k], tx=side==='left'?origin-30+k*trackStride:x+158+k*trackStride;
+ const track=tracks[k],trackW=trackWidth(track),preceding=tracks.slice(0,k).reduce((sum,t)=>sum+trackWidth(t)+trackGap,0),tx=(side==='left'?origin-30:x+158+lithDelta)+preceding;
  const height=sumBeds(s),trackChars=Math.max(6,Math.floor((trackW-10)/((setting.font==='mono'?6.25:5.5)*space)));
  const trackText=(label,size=9.5)=>label.length*size*scale*(setting.font==='mono'?.61:.56)>trackW-10?' textLength="'+(trackW-10)+'" lengthAdjust="spacingAndGlyphs"':'';
  bodies.push(text(tx+trackW/2,top-6*space,fit(track.name,trackChars+7),'font-size="10" font-weight="700" text-anchor="middle"'+trackText(fit(track.name,trackChars+7),10)+inline(['track heading',s.id,track.id])));
@@ -367,7 +377,7 @@ function buildFigure(p, list, opts={}){
  if(!s.beds.length)bodies.push(text(x,top+30,'No beds yet. Use + Bed.','font-size="13"'));
  const labels=[], markerItems=[];
  for(const {b,base,top:upper} of segment){
- const y1=z(upper),y2=z(base),w0=GRAIN[b.grain][1],w1=b.topGrain==='none'?w0:GRAIN[b.topGrain][1];
+ const y1=z(upper),y2=z(base),w0=GRAIN[b.grain][1]*lithScale,w1=b.topGrain==='none'?w0:GRAIN[b.topGrain][1]*lithScale;
  const points=x+','+y1+' '+(x+w1)+','+y1+' '+(x+w0)+','+y2+' '+x+','+y2;
  const stroke=opts.selected===b.id?'#007c6d':STROKE,sw=opts.selected===b.id?2.6:.85;
  const edit=opts.interactive?' data-bed="'+esc(b.id)+'" data-section="'+esc(s.id)+'" data-height="'+b.thickness+'" data-y-top="'+y1+'" data-y-bottom="'+y2+'" tabindex="0" role="button" aria-label="'+esc((b.name||rockLabel(b))+', '+fmt(b.thickness)+' '+p.unit)+'"':'';
@@ -379,7 +389,7 @@ function buildFigure(p, list, opts={}){
  bodies.push('<polygon data-secondary="1" points="'+offset1+','+y1+' '+(x+w1)+','+y1+' '+(x+w0)+','+y2+' '+offset0+','+y2+'" fill="url(#'+defsFor(b.secondary)+')" stroke="'+STROKE+'" stroke-width=".4" pointer-events="none"/>');
  }
  const name=b.name||rockLabel(b),mixText=b.secondary&&b.secondary!==b.lith?' · '+b.secondaryPct+'% '+LITH[b.secondary][0]:'';
- labels.push({real:(y1+y2)/2,type:'bed',name,key:['bed label',s.id,b.id],subKey:b.notes?['bed notes',s.id,b.id]:b.rockName&&b.name?['lithology wording',s.id,b.id]:null,sub:fmt(base)+'–'+fmt(upper)+' '+p.unit+(b.rockName&&b.name?' · '+b.rockName:'')+mixText+(b.notes?' · '+b.notes:''),from:rightMax?x+158+rightMax*trackStride:x+Math.max(w0,w1)+2});
+ labels.push({real:(y1+y2)/2,type:'bed',name,key:['bed label',s.id,b.id],subKey:b.notes?['bed notes',s.id,b.id]:b.rockName&&b.name?['lithology wording',s.id,b.id]:null,sub:fmt(base)+'–'+fmt(upper)+' '+p.unit+(b.rockName&&b.name?' · '+b.rockName:'')+mixText+(b.notes?' · '+b.notes:''),from:rightSpan?x+158+lithDelta+rightSpan:x+Math.max(w0,w1)+2});
  for(const [mi,m] of b.markers.entries()){
  if(!markerOnBed(m,b))continue;
  const symbol=typeof geologicSymbolID==='function'?geologicSymbolID(m.symbol,m.kind):'';
@@ -774,7 +784,7 @@ function renderVisualTies(project,geometry,options){
   const l=site?.s.beds.find(b=>b.id===e.bedId);
   const interval=l&&levels(site.s).find(r=>r.b===l);
   if(!interval)return null;
-  const width=GRAIN[e.edge==='base'||l.topGrain==='none'?l.grain:l.topGrain][1];
+  const width=GRAIN[e.edge==='base'||l.topGrain==='none'?l.grain:l.topGrain][1]*(site.lithScale??1);
   return {i:site.i,left:site.x,right:site.x+width,y:site.z(interval[e.edge])};
  };
  const stroke=' stroke="'+ink+'" stroke-width="1.6" stroke-linecap="round"';
@@ -807,7 +817,7 @@ function renderVisualTies(project,geometry,options){
   }).join('')+'</g>';
  }
  const draft=options.interactive&&options.visualPick;
- if(draft&&!(draft.type==='pinchout'&&!draft.from))for(const {s,x,z} of geometry.values()){
+ if(draft&&!(draft.type==='pinchout'&&!draft.from))for(const {s,x,z,lithScale=1} of geometry.values()){
   const first=draft.from;
   const selectedSite=first?.sectionId===s.id;
   for(const [index,{b,base,top}] of levels(s).entries()){
@@ -815,7 +825,7 @@ function renderVisualTies(project,geometry,options){
     const selected=first?.bedId===b.id&&first.edge===edge&&selectedSite;
     if(selectedSite&&!selected)continue;
     const y=z(edge==='base'?base:top),label=s.name+': '+(b.name||rockLabel(b))+' '+edge+' ('+fmt(edge==='base'?base:top)+' '+project.unit+')';
-    const width=GRAIN[edge==='base'||b.topGrain==='none'?b.grain:b.topGrain][1];
+    const width=GRAIN[edge==='base'||b.topGrain==='none'?b.grain:b.topGrain][1]*lithScale;
     // Keep hit areas on the measured log and offer the equivalent textual field in the panel.
     controls+='<g'+(selected?'':' role="button" tabindex="0"')+' aria-label="'+esc(label)+'" data-visual-anchor="'+edge+'" data-visual-section="'+esc(s.id)+'" data-visual-bed="'+esc(b.id)+'" style="cursor:crosshair"><title>'+esc(label)+'</title><line x1="'+x+'" y1="'+y+'" x2="'+(x+width)+'" y2="'+y+'" stroke="'+mark+'" stroke-width="'+(selected?2.8:1)+'" opacity="'+(selected?1:.78)+'"/><line x1="'+x+'" y1="'+y+'" x2="'+(x+width)+'" y2="'+y+'" stroke="transparent" stroke-width="9"/><circle cx="'+x+'" cy="'+y+'" r="'+(selected?4.8:3.2)+'" fill="'+(selected?mark:'white')+'" stroke="'+mark+'" stroke-width="1.4"/></g>';
    }
@@ -1022,7 +1032,7 @@ const publicationKey='stratcolumn-layout-presets-v1';
 let publicationSessionPresets=[];
 function normalizePublication(raw){
  const n=Number(raw?.trackWidth),size=Number(raw?.fontSize);
- return {trackWidth:Number.isFinite(n)&&n>=65&&n<=185?Math.round(n):105,width:['single','double'].includes(raw?.width)?raw.width:'auto',showTracks:raw?.showTracks!==false,
+ return {trackWidth:Number.isFinite(n)&&n>=65&&n<=185?Math.round(n):105,lithologyWidth:normalizeLithologyWidth(raw?.lithologyWidth),width:['single','double'].includes(raw?.width)?raw.width:'auto',showTracks:raw?.showTracks!==false,
   alignment:raw?.alignment==='center'?'center':'left',font:Object.hasOwn(publicationFonts,raw?.font)?raw.font:'sans',
   fontStyle:['italic','bold'].includes(raw?.fontStyle)?raw.fontStyle:'regular',fontSize:Number.isFinite(size)&&size>=8&&size<=16?Math.round(size):11,
   legendDensity:raw?.legendDensity==='compact'?'compact':'standard',legendColumns:['1','2','3'].includes(String(raw?.legendColumns))?String(raw.legendColumns):'auto',
@@ -1082,7 +1092,9 @@ function openPublication(){
  '<details id="publication-custom"><summary>Fine-tune the figure</summary>'+
  sel('publication-size','Publication figure width',{auto:'Automatic',single:'Single column · 85 mm',double:'Double column · 180 mm'},'auto')+
  '<p class="hint">Figure exports use the selected width. Raster export resolution is set in Export figure; print scaling depends on your print dialog.</p>'+
- sel('publication-track-width','Interval track width',{70:'Narrow',105:'Standard',120:'Roomy',150:'Wide'},105)+
+ sel('publication-track-width','Default interval track width',{70:'Narrow',105:'Standard',120:'Roomy',150:'Wide'},105)+
+ inp('publication-lithology-width','Lithology width (px)',117,'number','min="70" max="220" step="1" required')+
+ '<p class="hint">Lithology width changes the horizontal scale only, preserving grain-size proportions and measured bed thickness. Set individual interval widths in Age &amp; correlation → Stratigraphic tracks.</p>'+
  '<label for="publication-tracks" style="display:flex;flex-direction:row;align-items:center;gap:.5rem;margin:.6rem 0"><input type="checkbox" id="publication-tracks" style="width:1rem;height:1rem;min-height:0;margin:0"> Show interval tracks</label></details>'+
  '<details id="publication-legend"><summary>Legend settings</summary>'+
  '<p class="hint">The legend is built automatically from the rocks and symbols in your figure. Customize its spacing, arrangement or order if needed.</p>'+
@@ -1118,6 +1130,7 @@ function openPublication(){
    const o=new Option('Custom · '+s.trackWidth,s.trackWidth);o.dataset.extra='yes';width.add(o);
   }
   width.value=s.trackWidth;
+  q('publication-lithology-width').value=s.lithologyWidth;
   q('publication-size').value=s.width;
   q('publication-tracks').checked=s.showTracks;
   q('publication-alignment').value=s.alignment;
@@ -1129,19 +1142,19 @@ function openPublication(){
   q('publication-legend-density').value=s.legendDensity;q('publication-legend-columns').value=s.legendColumns;q('publication-legend-align').value=s.legendAlign;q('publication-legend-groups').value=s.legendGroupOrder;legendOrder=[...s.legendOrder];drawLegendEntries();
  }
  function selection(){return {settings:normalizePublication({
-  width:q('publication-size').value,trackWidth:q('publication-track-width').value,showTracks:q('publication-tracks').checked,
+  width:q('publication-size').value,trackWidth:q('publication-track-width').value,lithologyWidth:q('publication-lithology-width').valueAsNumber,showTracks:q('publication-tracks').checked,
   alignment:q('publication-alignment').value,font:q('publication-font').value,fontStyle:q('publication-font-style').value,fontSize:q('publication-font-size').valueAsNumber,
   legendDensity:q('publication-legend-density').value,legendColumns:q('publication-legend-columns').value,legendAlign:q('publication-legend-align').value,legendGroupOrder:q('publication-legend-groups').value,legendOrder
  }),theme:q('publication-style').value,view:q('publication-view').value}}
  const current={settings:p.publication,theme:p.theme,view:mode};
  options();fields(current);
  preset.onchange=()=>{const key=preset.value;fields(key==='current'?current:publicationPresets[key]||saved[Number(key.slice(5))]||current);q('publication-feedback').textContent='';};
- for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-tracks','publication-alignment','publication-font','publication-font-style','publication-font-size','publication-legend-density','publication-legend-columns','publication-legend-align','publication-legend-groups'])q(id).onchange=()=>{
+ for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-lithology-width','publication-tracks','publication-alignment','publication-font','publication-font-style','publication-font-size','publication-legend-density','publication-legend-columns','publication-legend-align','publication-legend-groups'])q(id).onchange=()=>{
   markEdited();
   if(id==='publication-view'||id==='publication-legend-groups')drawLegendEntries();
  };
  q('publication-save').onclick=()=>{
-  if(!q('publication-font-size').reportValidity())return;
+  if(!q('publication-font-size').reportValidity()||!q('publication-lithology-width').reportValidity())return;
   const name=q('publication-name').value.trim();
   if(!name){q('publication-feedback').textContent='Type a layout name to save these settings.';q('publication-name').focus();return;}
   const index=saved.findIndex(v=>v.name.toLowerCase()===name.toLowerCase());
@@ -1154,7 +1167,7 @@ function openPublication(){
   q('publication-feedback').textContent=local?'Layout saved. Apply it now or select it next time.':'Layout is available for this session only; browser storage is unavailable.';
  };
  q('publication-apply').onclick=()=>{
-  if(!q('publication-font-size').reportValidity())return;
+  if(!q('publication-font-size').reportValidity()||!q('publication-lithology-width').reportValidity())return;
   const {settings,theme,view}=selection();dlg.close();
   edit(()=>{p.publication=settings;p.theme=theme;mode=view;place=null;if(view==='single'&&panel==='correlate')panel='bed';},'Figure layout applied.');
  };
@@ -1634,6 +1647,8 @@ function drawTracks(s,b){
  '<div class="bar">'+button('track-earlier-'+i,'← Move earlier','class="quiet" data-reorder="earlier"'+(neighbor(i,-1)<0?' disabled':''))+button('track-later-'+i,'Move later →','class="quiet" data-reorder="later"'+(neighbor(i,1)<0?' disabled':''))+'</div>'+ 
  inp('track-name-'+i,'Track heading',t.name,'text','maxlength="48" placeholder="e.g. Series"')+
  sel('track-side-'+i,'Side',{left:'Left of log',right:'Right of log'},t.side)+
+ inp('track-width-'+i,'Width (px, optional)',t.width??'','number','min="65" max="240" step="1" placeholder="Figure default"')+
+ '<p class="hint">'+(t.width?'Custom display width. Clear to use the figure default.':'Uses the figure default ('+(p.publication?.trackWidth||105)+' px).')+'</p>'+
  '<div class="bar">'+button('add-band-'+i,'+ Interval','class="quiet"'+(!height||t.bands.length>=100?' disabled':''))+button('remove-track-'+i,'Remove track','class="quiet danger"')+'</div>'+
  (t.bands.some(a=>a.top>height+1e-8)?'<p class="hint">At least one interval extends past the measured top. It is clipped in this figure.</p>':'')+
  t.bands.map((a,j)=>'<div class="marker-row band-card">'+inp('band-name-'+i+'-'+j,'Interval name',a.name,'text','maxlength="75" placeholder="e.g. Desmoinesian"')+
@@ -1641,7 +1656,7 @@ function drawTracks(s,b){
  inp('band-age-'+i+'-'+j,'Age / uncertainty (optional)',a.age,'text','maxlength="70" placeholder="e.g. 310.2 ± 0.5 Ma"')+
  '<div class="bar">'+button('apply-band-'+i+'-'+j,'Apply','class="quiet tinted"')+button('remove-band-'+i+'-'+j,'Remove','class="quiet danger"')+'</div></div>').join('')+'</details>').join('');
  if($('reveal-tracks'))$('reveal-tracks').onclick=()=>edit(()=>p.publication=normalizePublication({...p.publication,showTracks:true}),'Interval tracks shown.');
- $('add-track').onclick=()=>edit(()=>{s.tracks??=[];const t={id:uid(),name:'Untitled track',side:'left',bands:[]};s.tracks.push(t);selectedTrack=t.id},'Track added. Type a heading and add an interval.');
+ $('add-track').onclick=()=>edit(()=>{s.tracks??=[];const t={id:uid(),name:'Untitled track',side:'left',width:null,bands:[]};s.tracks.push(t);selectedTrack=t.id},'Track added. Type a heading and add an interval.');
  tracks.forEach((t,i)=>{
   const card=$('track-'+t.id), summary=card.querySelector('summary'), grip=summary.querySelector('.grip');
   summary.onclick=()=>{selectedTrack=t.id};
@@ -1653,6 +1668,7 @@ function drawTracks(s,b){
   $('track-later-'+i).onclick=()=>reorder(i,neighbor(i,1),'later');
   $('track-name-'+i).onchange=e=>edit(()=>{t.name=txt(e.target.value,48).trim()||'Untitled track';e.target.value=t.name;selectedTrack=t.id;$('track-'+t.id).querySelector('.track-label').textContent=t.name+' · '+t.side},'Track heading updated.',true);
   $('track-side-'+i).onchange=e=>edit(()=>{t.side=e.target.value;selectedTrack=t.id},'Track moved.');
+  $('track-width-'+i).onchange=e=>{const input=e.target;if(!input.reportValidity()){input.value=t.width??'';return;}const width=normalizeTrackWidth(input.value);if(input.value.trim()!==''&&width===null){input.value=t.width??'';return;}if(width===t.width||(width===null&&t.width==null))return;edit(()=>{t.width=width;selectedTrack=t.id},width===null?'Track width follows figure default.':'Track width updated.');};
   $('remove-track-'+i).onclick=()=>edit(()=>{s.tracks.splice(i,1);selectedTrack=null},'Track removed. You can undo this.');
   $('add-band-'+i).onclick=()=>{const bounds=suggestBand(t,s,b);if(!bounds){status('No free height in this track. Shorten an interval or add another track.');return}
    edit(()=>{t.bands.push({id:uid(),name:'Untitled interval',...bounds,age:''});selectedTrack=t.id},'Interval added. Edit the name and heights, then choose Apply.');
@@ -1773,7 +1789,7 @@ paint();
  const defs=[
   ['Import beds','Section & beds','import-beds','paste spreadsheet excel csv upload data table'],
   ['Add a bed','Section & beds','add-bed','new layer strata add interval plus bed'],
-  ['Figure layout','Figure appearance','layout','publication plate presets page size width print margins template font typeface font size text style bold italic center centered align figure legend compact spacing reorder columns move legend position'],
+  ['Figure layout','Figure appearance','layout','publication plate presets page size width print margins template font typeface font size text style bold italic center centered align figure legend compact spacing reorder columns move legend position lithology width rock column narrow wide resize'],
   ['Dated horizons','Age & correlation','tab-ages','age date dating geochronology chronology ma uncertainty sample time time scale ics'],
   ['Draw a correlation','Inspector → Correlate','visual-tie-start','tie link match connect different sites uncertain dashed pinchout pinch out','correlate'],
   ['Name or label a bed','Inspector → Bed','bed-name','rename stratum title layer strata label text','bed'],
@@ -1783,7 +1799,7 @@ paint();
   ['Compare sections','Age & correlation','tab-correlate','correlation multi site side by side columns compare view'],
   ['Set the shared datum','Inspector → Correlate','datum','align flatten zero shift reference correlation','correlate'],
   ['Show or order sites','Inspector → Correlate','site-0','included comparison hide unhide reorder','correlate'],
-  ['Track names and intervals','Age & correlation','tab-tracks','formation series group member stage chronostratigraphy text band ages legend reorder width'],
+  ['Track names and intervals','Age & correlation','tab-tracks','formation series group member stage chronostratigraphy text band ages legend reorder width individual track narrow wide resize'],
   ['Thickness','Inspector → Bed','thickness','height bed size measurement','bed'],
   ['Rock pattern','Inspector → Bed','lith','rock lithology fill hatching sandstone shale coal limestone','bed'],
   ['Lithology wording','Inspector → Bed','rock-name','custom rock text lithology name','bed'],
