@@ -264,6 +264,27 @@ const PATTERNS={
  chevrons:'<path d="m2 2 4 4 4-4m1 8 4 4 4-4" fill="none" stroke-width="1"/>',
  covered:'<path d="M0 16 20 0M-10 8 0 0M20 16l10-8" fill="none" stroke-width=".65"/>',solid:''
 };
+// Measure title text as it will render, and wrap it without discarding any words.
+function wrapFigureTitle(value,width,size,family,italic=false){
+ const title=String(value??'').trim(), max=Math.max(20,width);
+ let ctx=null;
+ try{ctx=document.createElement('canvas').getContext('2d');if(ctx)ctx.font=(italic?'italic ':'')+'700 '+size+'px '+family;}catch(_){}
+ const measure=t=>ctx?ctx.measureText(t).width:[...t].length*size*.75;
+ const out=[];let line='';
+ const push=()=>{if(line){out.push(line);line='';}};
+ for(const word of title.split(/\s+/)){
+  if(!word)continue;
+  const joined=line?line+' '+word:word;
+  if(measure(joined)<=max){line=joined;continue;}
+  push();
+  if(measure(word)<=max){line=word;continue;}
+  for(const ch of word){
+   if(line&&measure(line+ch)>max)push();
+   line+=ch;
+  }
+ }
+ push();return out.length?out:[''];
+}
 function buildFigure(p, list, opts={}){
  const setting=p.publication||{},unit=esc(p.unit),color=p.theme==='color',trackW=setting.trackWidth||105,trackGap=5;
  const scale=(setting.fontSize||11)/11,space=Math.max(1,scale),centered=setting.alignment==='center';
@@ -274,9 +295,11 @@ function buildFigure(p, list, opts={}){
  const leftMax=Math.max(0,...list.map(s=>count(s,'left'))),rightMax=Math.max(0,...list.map(s=>count(s,'right')));
  const lane=(list.length===1?620:435)+Math.round(Math.ceil((space-1)*(list.length===1?290:195)))+(leftMax+rightMax)*(trackW+trackGap);
  const W=lane*list.length;
+ const title=opts.legendOnly?'Figure legend':p.title,titleW=opts.legendOnly?Math.round(670*space):W;
+ const titleLines=wrapFigureTitle(title,titleW-76,22*scale,family,setting.fontStyle==='italic'),titleLineHeight=27*space,titleExtra=(titleLines.length-1)*titleLineHeight;
  const shift=s=>opts.shifts?.get(s.id)||0;
  const low=Math.min(0,...list.map(shift)),high=Math.max(low+.0001,...list.map(s=>sumBeds(s)+shift(s))),total=high-low;
- const h=Math.round(clamp(365+Math.max(...list.map(s=>s.beds.length))*19,430,920)*space),top=Math.round(100*space),bottom=top+h,Z=v=>bottom-(v-low)/total*h;
+ const h=Math.round(clamp(365+Math.max(...list.map(s=>s.beds.length))*19,430,920)*space),top=Math.round(100*space+titleExtra),bottom=top+h,Z=v=>bottom-(v-low)/total*h;
  const visualGeometry=new Map();
  const used=new Map(), usedSymbols=new Map(), ties=new Map(), defs=[], bodies=[], tiesDraw=[]; let seq=0,datumLine='',datumText='',singleSiteTitle='';
  const defsFor=(lith,custom='')=>{
@@ -294,7 +317,7 @@ function buildFigure(p, list, opts={}){
  const fit=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
  const line=(x1,y1,x2,y2,a='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" '+a+'/>';
  const tick=niceStep(total/7);
- if(opts.datum){const y=Z(0);datumLine=line(28,y,W-28,y,'stroke="#527569" stroke-dasharray="3 4" data-datum="1"');datumText=text(centered?W/2:34,58*space,'Datum: '+opts.datum+' (0 '+p.unit+')','font-size="10" fill="#52675f"'+(centered?' text-anchor="middle"':''));}
+ if(opts.datum){const y=Z(0);datumLine=line(28,y,W-28,y,'stroke="#527569" stroke-dasharray="3 4" data-datum="1"');datumText=text(centered?W/2:34,58*space+titleExtra,'Datum: '+opts.datum+' (0 '+p.unit+')','font-size="10" fill="#52675f"'+(centered?' text-anchor="middle"':''));}
  for(let i=0;i<list.length;i++){
  const s=list[i],z=v=>Z(v+shift(s)),trackStride=trackW+trackGap,origin=i*lane+(list.length===1?100:55);
  const x=origin+leftMax*trackStride,axis=x-19,markerX=x+162+rightMax*trackStride,labX=markerX+23,maxChars=list.length===1?44:30,segment=levels(s);
@@ -327,7 +350,7 @@ function buildFigure(p, list, opts={}){
   }
  }
  }
- const heading=text(centered?(i+.5)*lane:x,77*space,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'+(centered?' text-anchor="middle"':''));
+ const heading=text(centered?(i+.5)*lane:x,77*space+titleExtra,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'+(centered?' text-anchor="middle"':''));
  if(centered&&list.length===1)singleSiteTitle=heading;else bodies.push(heading);
  bodies.push(line(axis,top,axis,bottom,'stroke="#596662" stroke-width="1"'));
  bodies.push(text(axis-7,top-5,unit,'font-size="11" font-weight="700" text-anchor="end"'));
@@ -387,7 +410,7 @@ function buildFigure(p, list, opts={}){
   {label:'LITHOLOGY',rows:[...used.values()].map(({id,label})=>({label,draw:(x,y)=>'<rect x="'+x+'" y="'+(y-6)+'" width="22" height="12" fill="url(#'+id+')" stroke="#39453f" stroke-width=".85"/>'}))},
   {label:'SYMBOLS',rows:typeof geologicGlyph==='function'?[...usedSymbols.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(({symbol,kind,name})=>({label:name,draw:(x,y)=>kind==='date'?datedHorizonSvgMark({real:y,detail:name},x+11,color?'#24674f':STROKE,true):geologicGlyph(symbol,kind,x+11,y,color,true)})):[]}
  ].filter(g=>g.rows.length);
- const boxW=Math.min(LW-68,Math.round(878*space)),boxX=centered?(LW-boxW)/2:34,boxY=opts.legendOnly?Math.round(60*space):bottom+Math.round(31*space);
+ const boxW=Math.min(LW-68,Math.round(878*space)),boxX=centered?(LW-boxW)/2:34,boxY=opts.legendOnly?Math.round(60*space+titleExtra):bottom+Math.round(31*space);
  const inset=17,rowH=24*space,cell=Math.min(boxW-2*inset,Math.round(185*space));
  const per=Math.max(1,Math.floor((boxW-2*inset)/cell));
  const titleAttr=centered?' text-anchor="middle"':'';
@@ -414,8 +437,8 @@ function buildFigure(p, list, opts={}){
  if(!legendGroups.length&&opts.legendOnly){legendBody+=text(headingX,y+12*space,'No lithologies or symbols in the current figure.','font-size="12"'+titleAttr);y+=28*space;}
  const legend=legendBody?'<g data-figure-legend="true" role="group" aria-label="Figure legend"><rect x="'+boxX+'" y="'+boxY+'" width="'+boxW+'" height="'+(y-boxY+10*space)+'" rx="2" fill="#fff" stroke="#87938e" stroke-width=".8"/>'+legendBody+'</g>':'';
  const H=Math.ceil(legend?y+26*space:bottom+26*space);
- const title=opts.legendOnly?'Figure legend':p.title;
- return '<svg xmlns="http://www.w3.org/2000/svg" width="'+LW+'" height="'+H+'" viewBox="0 0 '+LW+' '+H+'" data-figure-align="'+(centered?'center':'left')+'" aria-label="'+(opts.legendOnly?'Figure legend':'Stratigraphic figure')+'"><defs>'+defs.join('')+'</defs><rect width="100%" height="100%" fill="white"/><g fill="#182321" font-family="'+esc(family)+'"'+styled+'>'+text(centered?LW/2:34,39*space,fit(title,Math.floor(LW/(12*space))),'font-size="22" font-weight="700"'+titleAttr)+(opts.legendOnly?'':datumLine+datumText+singleSiteTitle+'<g data-figure-body="true">'+tiesDraw.join('')+visual.art+bodies.join('')+visual.controls+'</g>')+legend+'</g></svg>';
+ const titleArt='<g aria-label="'+esc(title)+'">'+titleLines.map((label,i)=>text(centered?LW/2:34,39*space+i*titleLineHeight,label,'font-size="22" font-weight="700"'+titleAttr)).join('')+'</g>';
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'+LW+'" height="'+H+'" viewBox="0 0 '+LW+' '+H+'" data-figure-align="'+(centered?'center':'left')+'" aria-label="'+(opts.legendOnly?'Figure legend':'Stratigraphic figure')+'"><defs>'+defs.join('')+'</defs><rect width="100%" height="100%" fill="white"/><g fill="#182321" font-family="'+esc(family)+'"'+styled+'>'+titleArt+(opts.legendOnly?'':datumLine+datumText+singleSiteTitle+'<g data-figure-body="true">'+tiesDraw.join('')+visual.art+bodies.join('')+visual.controls+'</g>')+legend+'</g></svg>';
 }
 
 /* Spreadsheet import. Source parsing and validation are separate from the dialog. */
@@ -499,6 +522,7 @@ function biPlan(headers,rows,map,cfg){
  if(new Set(used.map(k=>map[k])).size!==used.length)errors.push('Assign each spreadsheet column to only one field.');
  if(cfg.method==='ranges'&&(!have('base')||!have('top')))errors.push('Choose both the Base height and Top height columns.');
  if(cfg.method!=='ranges'&&!have('thickness'))errors.push('Choose a Thickness column.');
+ if(!have('lith'))errors.push('Choose a Lithology column.');
  if(!Object.hasOwn(BI_UNITS,cfg.unit)||!Object.hasOwn(BI_UNITS,cfg.targetUnit))errors.push('Choose supported import and project units.');
  if(rows.length>10_000)errors.push('Import no more than 10,000 spreadsheet rows at once.');
  const unitFields=cfg.method==='ranges'?['base','top']:['thickness'];
@@ -592,16 +616,18 @@ function openBedImport(){
  .bi-maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:8px}.bi-dialog details{margin:10px 0}.bi-preview{overflow:auto;max-height:166px;border:1px solid #d2dbd6;border-radius:7px}.bi-preview table{border-collapse:collapse;width:100%;font-size:.83rem}.bi-preview th,.bi-preview td{padding:6px 9px;text-align:left;border-bottom:1px solid #e6ebe8;min-width:60px;overflow-wrap:anywhere}.bi-preview th{background:#edf3ee}.bi-message{max-height:155px;overflow:auto}.bi-error{color:#912d28}.bi-result{margin-top:10px}.bi-dialog .bi-footer{justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid #d2dbd6}.bi-dialog select{max-width:100%}
  </style>
  <div class="bar bi-head"><h2 id="bi-heading">Import beds</h2><button type="button" id="bi-close" aria-label="Close import">Close</button></div>
- <p>Copy rows from Excel or Sheets, including the header row, or choose a CSV file.</p>
- <label for="bi-source">Spreadsheet rows<textarea id="bi-source" autofocus placeholder="Thickness     Lithology     Notes"></textarea></label>
- <div class="bar"><button id="bi-file-button" type="button">Choose CSV</button><input id="bi-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" hidden><button id="bi-example" type="button">Try example</button></div>
+ <p>Start with two columns: <strong>Thickness</strong> and <strong>Lithology</strong>. Add labels and notes if needed.</p>
+ <div class="bar"><button id="bi-template" type="button">Download blank CSV template</button><button id="bi-example" type="button">Try example</button></div>
+ <details><summary>How to format your Excel sheet</summary><p>Use one bed per row and put column names in row 1. Enter positive numeric thicknesses in one unit; omit totals, empty extra headings and merged cells. Put the oldest (bottom) bed first, or change the spreadsheet order. Label and Notes are optional. If measurements are boundaries rather than thicknesses, use Base and Top columns instead.</p><p>Select your table, including headers, and copy/paste below, or save as CSV UTF-8 in Excel and choose that file.</p></details>
+ <label for="bi-source">Paste spreadsheet rows<textarea id="bi-source" autofocus placeholder="Thickness (m)     Lithology     Label     Notes"></textarea></label>
+ <div class="bar"><button id="bi-file-button" type="button">Choose CSV file</button><input id="bi-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" hidden></div>
  <div id="bi-controls" hidden>
- <h3>Match your columns</h3><div class="bi-maps">
+ <h3>Confirm your measurements</h3><div class="bi-maps">
  <label>Measurements<select id="bi-method"><option value="thickness">Bed thickness</option><option value="ranges">Base and top</option></select></label>
  <label>Source units<select id="bi-unit"><option value="m">Metres (m)</option><option value="cm">Centimetres (cm)</option><option value="ft">Feet (ft)</option></select></label>
  <label id="bi-order-wrap">Spreadsheet order<select id="bi-order"><option value="base">Oldest bed first</option><option value="top">Youngest bed first</option></select></label>
  <label id="bi-direction-wrap">Measurements are<select id="bi-direction"><option value="height">Heights (up from base)</option><option value="depth">Depths (down from top)</option></select></label></div>
- <div class="bi-maps" id="bi-mapping"></div><details id="bi-advanced"><summary>Optional columns</summary><div class="bi-maps" id="bi-extra"></div></details>
+ <p class="hint" id="bi-match-summary" aria-live="polite"></p><details id="bi-settings"><summary>Edit column mapping (if needed)</summary><div class="bi-maps" id="bi-mapping"></div><details id="bi-advanced"><summary>Additional columns</summary><div class="bi-maps" id="bi-extra"></div></details></details>
  <h3>Where to add the beds</h3><div class="bi-maps">
  <label>Destination<select id="bi-dest"><option value="new">New section(s)</option><option value="append">Append to active section</option></select></label>
  <label id="bi-name-wrap">New section name<input type="text" id="bi-name" maxlength="100"></label></div><p class="hint" id="bi-target-hint"></p>
@@ -628,6 +654,10 @@ function openBedImport(){
  }
  function preview(){
   const result=q('result');
+  const required=q('method').value==='ranges'?['base','top','lith']:['thickness','lith'];
+  const matched=required.concat(['name','notes','units','section','rockName','grain','topGrain','contact','secondary','secondaryPct']).filter(k=>Number.isInteger(mapping[k])&&mapping[k]>=0);
+  q('match-summary').textContent=header.length?'Matched '+matched.length+' columns'+(matched.length?': '+matched.map(k=>BI_FIELDS[k][0]).join(', '):'')+'.':'';
+  if(header.length&&required.some(k=>!(Number.isInteger(mapping[k])&&mapping[k]>=0)))q('settings').open=true;
   q('name-wrap').hidden=q('dest').value==='append'||mapping.section>=0&&rows.some(r=>(r[mapping.section]||'').trim());
   q('target-hint').textContent=q('dest').value==='append'?'Beds will be added above the top of '+active.name+'.':q('name-wrap').hidden?'Section names will come from the spreadsheet.':'Your existing sections will not change.';
   q('submit').disabled=true;q('submit').textContent='Import beds';plan=null;
@@ -636,10 +666,11 @@ function openBedImport(){
   plan=biPlan(header,rows,mapping,{method:q('method').value,direction:q('direction').value,order:q('order').value,unit:q('unit').value,targetUnit:p.unit,dest:q('dest').value,name:q('dest').value==='append'?active.name:q('name').value.trim()||'Imported section',existing:active.beds.length,sectionCount:p.sections.length});
   const {errors,warnings,groups,bedCount}=plan;
   const first=[];
-  for(const [name,beds] of groups)for(const e of beds.slice(0,5))if(first.length<5)first.push({name,e});
+  for(const [name,beds] of groups)for(const e of beds.slice(0,12))if(first.length<12)first.push({name,e});
+  const totals=Array.from(groups,([name,beds])=>name+': '+fmt(beds.reduce((n,b)=>n+b.thickness,0))+' '+p.unit);
   const messages=(list,cls)=>list.length?'<ul class="'+cls+'">'+list.slice(0,8).map(v=>'<li>'+esc(v)+'</li>').join('')+(list.length>8?'<li>And '+(list.length-8)+' more.</li>':'')+'</ul>':'';
   result.innerHTML='<div class="bi-message">'+messages(errors,'bi-error')+messages(warnings,'hint')+'</div>'+
-   (first.length?'<p><strong>Preview</strong> · '+bedCount+' beds in '+groups.size+' section'+(groups.size===1?'':'s')+' · '+esc(p.unit)+' · oldest first</p><div class="bi-preview"><table><thead><tr><th>Section</th><th>Thickness</th><th>Lithology</th><th>Label</th></tr></thead><tbody>'+first.map(({name,e})=>'<tr><td>'+esc(name)+'</td><td>'+fmt(e.thickness)+'</td><td>'+esc(e.data.rockName||LITH[e.data.lith][0])+'</td><td>'+esc(e.data.name||'')+'</td></tr>').join('')+'</tbody></table></div>':'');
+   (first.length?'<p><strong>Preview</strong> · '+bedCount+' beds in '+groups.size+' section'+(groups.size===1?'':'s')+' · '+esc(p.unit)+' · oldest first'+(bedCount>first.length?' · showing first '+first.length+' beds':'')+'</p><p class="hint">Thickness totals: '+esc(totals.join(' | '))+'</p><div class="bi-preview"><table><thead><tr><th>Section</th><th>Thickness</th><th>Lithology</th><th>Label</th></tr></thead><tbody>'+first.map(({name,e})=>'<tr><td>'+esc(name)+'</td><td>'+fmt(e.thickness)+'</td><td>'+esc(e.data.rockName||LITH[e.data.lith][0])+'</td><td>'+esc(e.data.name||'')+'</td></tr>').join('')+'</tbody></table></div>':'');
   if(!errors.length&&bedCount){q('submit').disabled=false;q('submit').textContent='Import '+bedCount+' '+(bedCount===1?'bed':'beds');}
  }
  function parse(){
@@ -650,7 +681,7 @@ function openBedImport(){
    q('controls').hidden=!header.length||!rows.length;
    const hash=JSON.stringify(header);
    if(hash!==prevHeader){
-    prevHeader=hash;mapping=biMapping(header);
+    prevHeader=hash;mapping=biMapping(header);q('settings').open=false;
     q('method').value=mapping.thickness<0&&mapping.base>=0&&mapping.top>=0?'ranges':'thickness';
     const reading=q('method').value==='ranges'?'base':'thickness';
     const unit=biHeader(header[mapping[reading]]).unit||(mapping.units>=0?rows.map(r=>biUnit(r[mapping.units])).find(Boolean):null)||p.unit;
@@ -664,6 +695,7 @@ function openBedImport(){
  q('close').onclick=()=>dlg.close();
  dlg.addEventListener('close',()=>dlg.remove());
  q('source').oninput=parse;
+ q('template').onclick=()=>download('StratColumn-Studio-import-template.csv','Thickness (m),Lithology,Label,Notes\r\n','text/csv;charset=utf-8');
  q('file-button').onclick=()=>q('file').click();
  q('file').onchange=async()=>{
   const f=q('file').files[0];q('file').value='';if(!f)return;
@@ -672,7 +704,7 @@ function openBedImport(){
   }catch(err){sourceError=err.message;preview();}
  };
  q('example').onclick=()=>{
-  prevHeader='';q('source').value='Thickness (cm)\tLithology\tLabel\tNotes\n80\tSandstone\tChannel sand\tCross bedding\n32\tCoal\tMarker seam\tPlant fossils\n115\tShale\tRoof shale\t';
+  prevHeader='';q('source').value='Thickness (m)\tLithology\tLabel\tNotes\n0.80\tSandstone\tChannel sand\tCross bedding\n0.32\tCoal\tMarker seam\tPlant fossils\n1.15\tShale\tRoof shale\t';
   q('name').value='Example section';parse();
  };
  q('method').onchange=()=>{drawMapping();preview();};
