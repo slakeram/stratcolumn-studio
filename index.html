@@ -51,7 +51,11 @@ dialog .bar{margin-top:8px}
 #figure-export-dialog select{width:100%}
 #figure-export-dialog [hidden]{display:none}
 #export-feedback:not(:empty){margin:10px 0;color:#75451f}
-/* One-click disclosure keeps basic bed entry uncluttered. */
+/* Editable preview text is marked only in the interactive SVG. */
+.canvas [data-inline]{cursor:text;pointer-events:auto!important}
+.canvas [data-inline]:hover,.canvas [data-inline]:focus-visible{fill:#087669;text-decoration:underline;outline:none}
+.inline-figure-editor{position:fixed;z-index:80;border:2px solid var(--accent);background:#fff;box-shadow:0 4px 16px #0003;padding:6px 9px;font-size:14px;min-height:34px}
+ /* One-click disclosure keeps basic bed entry uncluttered. */
 .inspector .disclosure,.sidebar .disclosure{border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:10px 0;background:#fff}
 .disclosure>summary{cursor:pointer;font-weight:700;color:var(--accent);line-height:1.5;padding:2px 0}
 .disclosure[open]>summary{margin-bottom:10px}
@@ -313,6 +317,7 @@ function buildFigure(p, list, opts={}){
  }else defs.push('<pattern id="'+id+'" width="20" height="16" patternUnits="userSpaceOnUse"><rect width="20" height="16" fill="'+fill+'"/><g fill="'+fillShape+'" stroke="'+stroke+'" '+(pat==='dots'?'stroke-width=".25"':'stroke-width="1"')+'>'+PATTERNS[pat]+'</g></pattern>');
  used.set(key,{id,label:rock+(p.patternSet==='fgdc'&&FGDC_SWATCHES[lith]?' · '+FGDC_SWATCHES[lith].code:'')});return id;
  };
+ const inline=(key)=>opts.interactive?' data-inline="'+esc(JSON.stringify(key))+'" tabindex="0" role="button" aria-label="Edit '+esc(key[0])+'"':'';
  const text=(x,y,t,a='')=>'<text x="'+x+'" y="'+y+'" paint-order="stroke fill" stroke="white" stroke-width="2" stroke-linejoin="round" '+a.replace(/font-size="([.\d]+)"/g,(_,n)=>'font-size="'+(Math.round(Number(n)*scale*10)/10)+'"')+'>'+esc(t)+'</text>';
  const fit=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
  const line=(x1,y1,x2,y2,a='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" '+a+'/>';
@@ -327,7 +332,7 @@ function buildFigure(p, list, opts={}){
  const track=tracks[k], tx=side==='left'?origin-30+k*trackStride:x+158+k*trackStride;
  const height=sumBeds(s),trackChars=Math.max(6,Math.floor((trackW-10)/((setting.font==='mono'?6.25:5.5)*space)));
  const trackText=(label,size=9.5)=>label.length*size*scale*(setting.font==='mono'?.61:.56)>trackW-10?' textLength="'+(trackW-10)+'" lengthAdjust="spacingAndGlyphs"':'';
- bodies.push(text(tx+trackW/2,top-6*space,fit(track.name,trackChars+7),'font-size="10" font-weight="700" text-anchor="middle"'+trackText(fit(track.name,trackChars+7),10)));
+ bodies.push(text(tx+trackW/2,top-6*space,fit(track.name,trackChars+7),'font-size="10" font-weight="700" text-anchor="middle"'+trackText(fit(track.name,trackChars+7),10)+inline(['track heading',s.id,track.id])));
  if(height>0)bodies.push('<rect x="'+tx+'" y="'+z(height)+'" width="'+trackW+'" height="'+(bottom-z(height))+'" fill="none" stroke="#76837a" stroke-width=".75"/>');
  for(const [j,band] of track.bands.entries()){
   if(band.base>=height)continue;
@@ -341,16 +346,16 @@ function buildFigure(p, list, opts={}){
   if(lines){const start=cy-((lines-1)*5.5+(ageVisible?5:0)-3)*space;
    for(let n=0;n<lines;n++){
     const label=fit(n===lines-1&&wrapped.length>lines?wrapped[n]+'…':wrapped[n],trackChars+5);
-    bodies.push(text(tx+trackW/2,start+n*11*space,label,attr+trackText(label)));
+    bodies.push(text(tx+trackW/2,start+n*11*space,label,attr+trackText(label)+inline(['interval name',s.id,track.id,j])));
    }
    if(ageVisible){
     const age=fit(band.age,Math.ceil(trackChars*1.6));
-    bodies.push(text(tx+trackW/2,start+lines*11*space,age,'font-size="8" text-anchor="middle" pointer-events="none" fill="#51645a"'+trackText(age,8)));
+    bodies.push(text(tx+trackW/2,start+lines*11*space,age,'font-size="8" text-anchor="middle" pointer-events="none" fill="#51645a"'+trackText(age,8)+inline(['interval age wording',s.id,track.id,j])));
    }
   }
  }
  }
- const heading=text(centered?(i+.5)*lane:x,77*space+titleExtra,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'+(centered?' text-anchor="middle"':''));
+ const heading=text(centered?(i+.5)*lane:x,77*space+titleExtra,fit(s.name,maxChars+3),'font-size="15" font-weight="700"'+(centered?' text-anchor="middle"':'')+inline(['section name',s.id]));
  if(centered&&list.length===1)singleSiteTitle=heading;else bodies.push(heading);
  bodies.push(line(axis,top,axis,bottom,'stroke="#596662" stroke-width="1"'));
  bodies.push(text(axis-7,top-5,unit,'font-size="11" font-weight="700" text-anchor="end"'));
@@ -370,12 +375,12 @@ function buildFigure(p, list, opts={}){
  bodies.push('<polygon data-secondary="1" points="'+offset1+','+y1+' '+(x+w1)+','+y1+' '+(x+w0)+','+y2+' '+offset0+','+y2+'" fill="url(#'+defsFor(b.secondary)+')" stroke="'+STROKE+'" stroke-width=".4" pointer-events="none"/>');
  }
  const name=b.name||rockLabel(b),mixText=b.secondary&&b.secondary!==b.lith?' · '+b.secondaryPct+'% '+LITH[b.secondary][0]:'';
- labels.push({real:(y1+y2)/2,type:'bed',name,sub:fmt(base)+'–'+fmt(upper)+' '+p.unit+(b.rockName&&b.name?' · '+b.rockName:'')+mixText+(b.notes?' · '+b.notes:''),from:rightMax?x+158+rightMax*trackStride:x+Math.max(w0,w1)+2});
- for(const m of b.markers){
+ labels.push({real:(y1+y2)/2,type:'bed',name,key:['bed label',s.id,b.id],subKey:b.notes?['bed notes',s.id,b.id]:b.rockName&&b.name?['lithology wording',s.id,b.id]:null,sub:fmt(base)+'–'+fmt(upper)+' '+p.unit+(b.rockName&&b.name?' · '+b.rockName:'')+mixText+(b.notes?' · '+b.notes:''),from:rightMax?x+158+rightMax*trackStride:x+Math.max(w0,w1)+2});
+ for(const [mi,m] of b.markers.entries()){
  if(!markerOnBed(m,b))continue;
  const symbol=typeof geologicSymbolID==='function'?geologicSymbolID(m.symbol,m.kind):'';
  const fullName=symbol?geologicSymbolLabel(symbol):KINDS[m.kind];
- const real=z(base+m.offset);markerItems.push({real,type:m.kind,symbol,name:m.text||fullName,from:markerX});
+ const real=z(base+m.offset);markerItems.push({real,type:m.kind,symbol,name:m.text||fullName,from:markerX,key:['marker label',s.id,b.id,mi]});
  usedSymbols.set(symbol||m.kind,{symbol,kind:m.kind,name:fullName});
  if(m.kind==='tie'&&m.text.trim()){const key=m.text.trim().toLowerCase();if(!ties.has(key))ties.set(key,[]);ties.get(key).push({i,x:markerX,y:real});}
  }
@@ -399,8 +404,8 @@ function buildFigure(p, list, opts={}){
  else if(a.type==='tie')shape='<path d="M'+markerX+' '+(a.real-4)+'l4 4-4 4-4-4z" fill="'+mcolor+'"/>';
  else if(a.type==='structure')shape='<path d="M'+(markerX-4)+' '+(a.real+3)+'l4-7 4 7z" fill="'+mcolor+'"/>';
  else shape='<circle cx="'+markerX+'" cy="'+a.real+'" r="2.3" fill="'+mcolor+'"/>';
- bodies.push(shape,text(labX,a.y+4,fit(a.name,maxChars),'font-size="10" fill="'+mcolor+'"'));
- }else{bodies.push(text(labX,a.y,fit(a.name,maxChars),'font-size="11" font-weight="700"'));if(gap>=23*space)bodies.push(text(labX,a.y+12*space,fit(a.sub,maxChars+6),'font-size="9" fill="#596662"'));}
+ bodies.push(shape,text(labX,a.y+4,fit(a.name,maxChars),'font-size="10" fill="'+mcolor+'"'+(a.key?inline(a.key):'')));
+ }else{bodies.push(text(labX,a.y,fit(a.name,maxChars),'font-size="11" font-weight="700"'+inline(a.key)));if(gap>=23*space)bodies.push(text(labX,a.y+12*space,fit(a.sub,maxChars+6),'font-size="9" fill="#596662"'+(a.subKey?inline(a.subKey):'')));}
  }
  }
  if(list.length>1)for(const points of ties.values()){const unique=points.filter(p=>points.filter(q=>q.i===p.i).length===1).sort((a,b)=>a.i-b.i);for(let i=1;i<unique.length;i++){const a=unique[i-1],b=unique[i];if(a.i!==b.i)tiesDraw.push(line(a.x,a.y,b.x,b.y,'stroke="'+(color?'#aa6829':'#676767')+'" stroke-dasharray="6 5" opacity=".68" data-tie="1"'))}}
@@ -437,7 +442,7 @@ function buildFigure(p, list, opts={}){
  if(!legendGroups.length&&opts.legendOnly){legendBody+=text(headingX,y+12*space,'No lithologies or symbols in the current figure.','font-size="12"'+titleAttr);y+=28*space;}
  const legend=legendBody?'<g data-figure-legend="true" role="group" aria-label="Figure legend"><rect x="'+boxX+'" y="'+boxY+'" width="'+boxW+'" height="'+(y-boxY+10*space)+'" rx="2" fill="#fff" stroke="#87938e" stroke-width=".8"/>'+legendBody+'</g>':'';
  const H=Math.ceil(legend?y+26*space:bottom+26*space);
- const titleArt='<g aria-label="'+esc(title)+'">'+titleLines.map((label,i)=>text(centered?LW/2:34,39*space+i*titleLineHeight,label,'font-size="22" font-weight="700"'+titleAttr)).join('')+'</g>';
+ const titleArt='<g'+(opts.interactive&&!opts.legendOnly?inline(['figure title']):' aria-label="'+esc(title)+'"')+'>'+titleLines.map((label,i)=>text(centered?LW/2:34,39*space+i*titleLineHeight,label,'font-size="22" font-weight="700"'+titleAttr)).join('')+'</g>';
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+LW+'" height="'+H+'" viewBox="0 0 '+LW+' '+H+'" data-figure-align="'+(centered?'center':'left')+'" aria-label="'+(opts.legendOnly?'Figure legend':'Stratigraphic figure')+'"><defs>'+defs.join('')+'</defs><rect width="100%" height="100%" fill="white"/><g fill="#182321" font-family="'+esc(family)+'"'+styled+'>'+titleArt+(opts.legendOnly?'':datumLine+datumText+singleSiteTitle+'<g data-figure-body="true">'+tiesDraw.join('')+visual.art+bodies.join('')+visual.controls+'</g>')+legend+'</g></svg>';
 }
 
@@ -911,7 +916,7 @@ function datedHorizonFigureItems(s,z,markerX){
  const top=sumBeds(s),margin=Math.max(1e-9,top*1e-10);
  return (s.datedHorizons||[]).filter(d=>s.beds.length&&d.height>=0&&d.height<=top+margin).map(d=>{
   const age=formatDatedAge(d),label=d.name||d.sample;
-  return {type:'date',real:z(Math.min(top,d.height)),from:markerX,name:age+(label?' · '+label:''),detail:[age,d.name,d.sample&&'Sample: '+d.sample,d.method&&'Method: '+d.method,d.reference&&'Reference: '+d.reference].filter(Boolean).join(' · ')};
+  return {type:'date',key:label?['dated horizon label',s.id,d.id,d.name?'name':'sample']:null,real:z(Math.min(top,d.height)),from:markerX,name:age+(label?' · '+label:''),detail:[age,d.name,d.sample&&'Sample: '+d.sample,d.method&&'Method: '+d.method,d.reference&&'Reference: '+d.reference].filter(Boolean).join(' · ')};
  });
 }
 function datedHorizonSvgMark(item,x,color,legend=false){
@@ -1510,6 +1515,10 @@ function paint(keepInspector=false){
  for(const id of ['export','export-legend'])$(id).disabled=!figure.list.length;
  const svg=$('canvas').querySelector('svg');
  centeredFigureContent(svg);
+ for(const node of svg?.querySelectorAll('[data-inline]')||[]){
+  node.ondblclick=e=>{e.preventDefault();e.stopPropagation();editFigureText(node)};
+  node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();editFigureText(node);}};
+ }
  for(const node of svg?.querySelectorAll('[data-bed]')||[]){
   const change=e=>{
    if(place&&e.type==='click'){
@@ -1522,7 +1531,7 @@ function paint(keepInspector=false){
    }else selected(node.dataset.bed,node.dataset.section);
   };node.onclick=change;node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();change(e);$('bed-name')?.focus()}};
  }
- $('tip').textContent=place?'Click the exact height on a bed to place a '+KINDS[place].toLowerCase()+'. Press Esc to cancel.':mode==='compare'?'Sections share a vertical scale. Matching tie labels draw dashed connectors. Choose a datum in Correlate to align sites.':(s.beds.length?'Click a drawn bed to edit it, or place a marker at a measured height.':'No beds yet. Use + Bed to add the oldest bed first, or Import spreadsheet.');
+ $('tip').textContent=place?'Click the exact height on a bed to place a '+KINDS[place].toLowerCase()+'. Press Esc to cancel.':mode==='compare'?'Sections share a vertical scale. Matching tie labels draw dashed connectors. Choose a datum in Correlate to align sites.':(s.beds.length?'Click a bed to edit its properties. Double-click figure text to edit a label.':'No beds yet. Use + Bed to add the oldest bed first, or Import spreadsheet.');
  for(const node of svg?.querySelectorAll('[data-track]')||[]){
  const select=()=>{sectionId=node.dataset.section;selectedTrack=node.dataset.track;bedId=undefined;panel='tracks';paint();$('track-'+selectedTrack)?.focus();};
  node.onclick=select;node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select()}};
@@ -1530,6 +1539,38 @@ function paint(keepInspector=false){
  if(!keepInspector){if(panel==='tracks')drawTracks(s,b);else if(panel==='correlate')drawCorrelate();else drawInspector(s,b);}
  if(typeof mountVisualCorrelation==='function')mountVisualCorrelation();
  if(typeof renderGeometryWarnings==='function')renderGeometryWarnings();
+}
+// Editing the preview changes the underlying project, never the exported SVG alone.
+function figureTextTarget(key){
+ const [kind,sid,id,j]=key,s=p.sections.find(x=>x.id===sid),b=s?.beds.find(x=>x.id===id),t=s?.tracks?.find(x=>x.id===id),band=t?.bands?.[j],m=b?.markers?.[j];
+ if(kind==='figure title')return {object:p,field:'title',limit:100,fallback:'Untitled project'};
+ if(kind==='section name'&&s)return {object:s,field:'name',limit:100,fallback:'Untitled section'};
+ if(kind==='bed label'&&b)return {object:b,field:'name',limit:100,placeholder:rockLabel(b)};
+ if(kind==='bed notes'&&b)return {object:b,field:'notes',limit:160};
+ if(kind==='lithology wording'&&b)return {object:b,field:'rockName',limit:75};
+ if(kind==='track heading'&&t)return {object:t,field:'name',limit:48,fallback:'Track'};
+ if(kind==='interval name'&&band)return {object:band,field:'name',limit:75,fallback:'Interval'};
+ if(kind==='interval age wording'&&band)return {object:band,field:'age',limit:70};
+ if(kind==='marker label'&&m)return {object:m,field:'text',limit:70,placeholder:nodeTextFallback(m)};
+ if(kind==='dated horizon label'&&s&&['name','sample'].includes(j)){const d=s.datedHorizons?.find(x=>x.id===id);if(d)return {object:d,field:j,limit:70};}
+ return null;
+}
+function nodeTextFallback(m){return m.symbol?geologicSymbolLabel(m.symbol):KINDS[m.kind];}
+function editFigureText(node){
+ if(document.querySelector('.inline-figure-editor'))return;
+ let key;try{key=JSON.parse(node.dataset.inline);}catch{return;}
+ const target=figureTextTarget(key);if(!target)return;
+ const source=target.object[target.field]||'',r=node.getBoundingClientRect(),el=document.createElement('input');
+ el.type='text';el.className='inline-figure-editor';el.value=source;el.placeholder=target.placeholder||'';el.maxLength=target.limit;
+ el.setAttribute('aria-label','Edit '+key[0]+'. Press Enter to apply or Escape to cancel.');
+ const width=Math.min(Math.max(190,r.width+24),window.innerWidth-24,440);
+ el.style.cssText='width:'+width+'px;left:'+Math.max(8,Math.min(r.left,window.innerWidth-width-8))+'px;top:'+Math.max(8,Math.min(r.top-6,window.innerHeight-46))+'px';
+ let done=false;
+ const close=(apply)=>{if(done)return;done=true;const value=txt(el.value,target.limit).trim()||target.fallback||'';el.remove();
+  if(apply&&value!==source)edit(()=>{target.object[target.field]=value},'Figure text updated.');else if(!apply)status('Text edit cancelled.');
+ };
+ el.onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();close(e.key==='Enter');}};
+ el.onblur=()=>close(false);document.body.append(el);el.focus();el.select();status('Edit the text, then press Enter to apply or Esc to cancel.');
 }
 function validNumber(e,min,max){
  const v=e.target.valueAsNumber;if(!Number.isFinite(v)||v<min||v>max){e.target.reportValidity();return null}return v;
