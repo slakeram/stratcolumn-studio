@@ -289,6 +289,11 @@ function wrapFigureTitle(value,width,size,family,italic=false){
  }
  push();return out.length?out:[''];
 }
+// Stable legend keys retain manual ordering when a user changes a figure.
+function orderLegendRows(rows,order){
+ const ranks=new Map((Array.isArray(order)?order:[]).map((key,i)=>[key,i]));
+ return [...rows].sort((a,b)=>(ranks.get(a.key)??Infinity)-(ranks.get(b.key)??Infinity));
+}
 function buildFigure(p, list, opts={}){
  const setting=p.publication||{},unit=esc(p.unit),color=p.theme==='color',trackW=setting.trackWidth||105,trackGap=5;
  const scale=(setting.fontSize||11)/11,space=Math.max(1,scale),centered=setting.alignment==='center';
@@ -412,34 +417,43 @@ function buildFigure(p, list, opts={}){
  const visual=typeof renderVisualTies==='function'?renderVisualTies(p,visualGeometry,opts):{art:'',controls:''};
  const LW=opts.legendOnly?Math.round(670*space):W;
  const legendGroups=[
-  {label:'LITHOLOGY',rows:[...used.values()].map(({id,label})=>({label,draw:(x,y)=>'<rect x="'+x+'" y="'+(y-6)+'" width="22" height="12" fill="url(#'+id+')" stroke="#39453f" stroke-width=".85"/>'}))},
-  {label:'SYMBOLS',rows:typeof geologicGlyph==='function'?[...usedSymbols.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(({symbol,kind,name})=>({label:name,draw:(x,y)=>kind==='date'?datedHorizonSvgMark({real:y,detail:name},x+11,color?'#24674f':STROKE,true):geologicGlyph(symbol,kind,x+11,y,color,true)})):[]}
+  {label:'LITHOLOGY',rows:[...used.entries()].map(([key,{id,label}])=>({key:'lith:'+key,label,draw:(x,y)=>'<rect x="'+x+'" y="'+(y-6)+'" width="22" height="12" fill="url(#'+id+')" stroke="#39453f" stroke-width=".85"/>'}))},
+  {label:'SYMBOLS',rows:typeof geologicGlyph==='function'?[...usedSymbols.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([key,{symbol,kind,name}])=>({key:'symbol:'+key,label:name,draw:(x,y)=>kind==='date'?datedHorizonSvgMark({real:y,detail:name},x+11,color?'#24674f':STROKE,true):geologicGlyph(symbol,kind,x+11,y,color,true)})):[]}
  ].filter(g=>g.rows.length);
- const boxW=Math.min(LW-68,Math.round(878*space)),boxX=centered?(LW-boxW)/2:34,boxY=opts.legendOnly?Math.round(60*space+titleExtra):bottom+Math.round(31*space);
- const inset=17,rowH=24*space,cell=Math.min(boxW-2*inset,Math.round(185*space));
- const per=Math.max(1,Math.floor((boxW-2*inset)/cell));
+ if(setting.legendGroupOrder==='symbols')legendGroups.reverse();
+ for(const group of legendGroups)group.rows=orderLegendRows(group.rows,setting.legendOrder);
+ if(opts.legendCatalog)return legendGroups.map(g=>({label:g.label,rows:g.rows.map(({key,label})=>({key,label:label+(key.startsWith('lith:')&&key.split('|')[1]?' ('+key.split('|')[1]+')':'')}))}));
+ const compact=setting.legendDensity==='compact', explicitCols=Number(setting.legendColumns)||0;
+ const legendAlign=setting.legendAlign&&setting.legendAlign!=='follow'?setting.legendAlign:(centered?'center':'left');
+ const legendCentered=legendAlign==='center';
+ const cap=explicitCols?Math.max(260,explicitCols*(compact?160:205)+34):878;
+ const boxW=Math.min(LW-68,Math.round(cap*space)),boxX=legendCentered?(LW-boxW)/2:legendAlign==='right'?LW-34-boxW:34,boxY=opts.legendOnly?Math.round(60*space+titleExtra):bottom+Math.round((compact?20:31)*space);
+ const inset=compact?12:17,rowH=(compact?19:24)*space,cell=Math.min(boxW-2*inset,Math.round((compact?148:185)*space));
+ const fitColumns=Math.max(1,Math.floor((boxW-2*inset)/cell));
+ const per=explicitCols?Math.min(explicitCols,fitColumns):fitColumns;
  const titleAttr=centered?' text-anchor="middle"':'';
- const boxLeft=boxX+inset,boxCenter=boxX+boxW/2,headingX=centered?boxCenter:boxLeft;
- let y=boxY+16*space,legendBody='';
+ const boxLeft=boxX+inset,boxCenter=boxX+boxW/2,headingX=legendCentered?boxCenter:boxLeft;
+ const legendTitleAttr=legendCentered?' text-anchor="middle"':'';
+ let y=boxY+(compact?12:16)*space,legendBody='';
  if(!opts.legendOnly&&legendGroups.length){
-  legendBody+=text(headingX,y+8*space,'Legend','font-size="13" font-weight="700"'+titleAttr);
-  y+=22*space;
+  legendBody+=text(headingX,y+8*space,'Legend','font-size="13" font-weight="700"'+legendTitleAttr);
+  y+=(compact?17:22)*space;
  }
  legendGroups.forEach((g,i)=>{
-  if(i){legendBody+=line(boxLeft,y-4*space,boxX+boxW-inset,y-4*space,'stroke="#aeb9b3" stroke-width=".65"');y+=9*space;}
-  legendBody+=text(headingX,y+6*space,g.label,'font-size="10" font-weight="700" letter-spacing=".9"'+titleAttr);
-  y+=16*space;
+  if(i){legendBody+=line(boxLeft,y-4*space,boxX+boxW-inset,y-4*space,'stroke="#aeb9b3" stroke-width=".65"');y+=(compact?7:9)*space;}
+  legendBody+=text(headingX,y+6*space,g.label,'font-size="10" font-weight="700" letter-spacing=".9"'+legendTitleAttr);
+  y+=(compact?13:16)*space;
   const columns=Math.min(per,g.rows.length),stride=(boxW-inset*2)/columns;
   g.rows.forEach((item,k)=>{
    const row=Math.floor(k/columns),rowCount=Math.min(columns,g.rows.length-row*columns);
-   const x=boxLeft+((k%columns)+(centered?(columns-rowCount)/2:0))*stride,Y=y+row*rowH+rowH/2;
+   const x=boxLeft+((k%columns)+(legendCentered?(columns-rowCount)/2:0))*stride,Y=y+row*rowH+rowH/2;
    const limit=stride-39,estimate=item.label.length*(10*scale)*(setting.font==='mono'?.61:.56);
    const attr='font-size="10"'+(estimate>limit?' textLength="'+Math.round(limit)+'" lengthAdjust="spacingAndGlyphs"':'');
    legendBody+=item.draw(x,Y)+text(x+30,Y+3*scale,item.label,attr);
   });
   y+=Math.ceil(g.rows.length/columns)*rowH+1;
  });
- if(!legendGroups.length&&opts.legendOnly){legendBody+=text(headingX,y+12*space,'No lithologies or symbols in the current figure.','font-size="12"'+titleAttr);y+=28*space;}
+ if(!legendGroups.length&&opts.legendOnly){legendBody+=text(headingX,y+12*space,'No lithologies or symbols in the current figure.','font-size="12"'+legendTitleAttr);y+=28*space;}
  const legend=legendBody?'<g data-figure-legend="true" role="group" aria-label="Figure legend"><rect x="'+boxX+'" y="'+boxY+'" width="'+boxW+'" height="'+(y-boxY+10*space)+'" rx="2" fill="#fff" stroke="#87938e" stroke-width=".8"/>'+legendBody+'</g>':'';
  const H=Math.ceil(legend?y+26*space:bottom+26*space);
  const titleArt='<g'+(opts.interactive&&!opts.legendOnly?inline(['figure title']):' aria-label="'+esc(title)+'"')+'>'+titleLines.map((label,i)=>text(centered?LW/2:34,39*space+i*titleLineHeight,label,'font-size="22" font-weight="700"'+titleAttr)).join('')+'</g>';
@@ -998,7 +1012,7 @@ function openDatedHorizons(initialDateId){
 }
 
 // Publication settings are independent of bed and interval measurements.
-const publicationDefaults={trackWidth:105,width:'auto',showTracks:true,alignment:'left',font:'sans',fontStyle:'regular',fontSize:11};
+const publicationDefaults={trackWidth:105,width:'auto',showTracks:true,alignment:'left',font:'sans',fontStyle:'regular',fontSize:11,legendDensity:'standard',legendColumns:'auto',legendAlign:'follow',legendGroupOrder:'lithology',legendOrder:[]};
 const publicationFonts={sans:'Arial, Helvetica, sans-serif',serif:'Georgia, Times New Roman, serif',times:'Times New Roman, Times, serif',mono:'Courier New, Courier, monospace'};
 const publicationFontNames={sans:'Arial / sans-serif',serif:'Georgia / serif',times:'Times New Roman / serif',mono:'Courier New / monospace'};
 const publicationPresets={
@@ -1011,7 +1025,10 @@ function normalizePublication(raw){
  const n=Number(raw?.trackWidth),size=Number(raw?.fontSize);
  return {trackWidth:Number.isFinite(n)&&n>=65&&n<=185?Math.round(n):105,width:['single','double'].includes(raw?.width)?raw.width:'auto',showTracks:raw?.showTracks!==false,
   alignment:raw?.alignment==='center'?'center':'left',font:Object.hasOwn(publicationFonts,raw?.font)?raw.font:'sans',
-  fontStyle:['italic','bold'].includes(raw?.fontStyle)?raw.fontStyle:'regular',fontSize:Number.isFinite(size)&&size>=8&&size<=16?Math.round(size):11};
+  fontStyle:['italic','bold'].includes(raw?.fontStyle)?raw.fontStyle:'regular',fontSize:Number.isFinite(size)&&size>=8&&size<=16?Math.round(size):11,
+  legendDensity:raw?.legendDensity==='compact'?'compact':'standard',legendColumns:['1','2','3'].includes(String(raw?.legendColumns))?String(raw.legendColumns):'auto',
+  legendAlign:['left','center','right'].includes(raw?.legendAlign)?raw.legendAlign:'follow',legendGroupOrder:raw?.legendGroupOrder==='symbols'?'symbols':'lithology',
+  legendOrder:Array.isArray(raw?.legendOrder)?[...new Set(raw.legendOrder.filter(k=>typeof k==='string'&&/^(lith|symbol):/.test(k)&&k.length<=150))].slice(0,300):[]};
 }
 function centeredFigureContent(svg){
  if(svg?.getAttribute('data-figure-align')!=='center')return;
@@ -1068,14 +1085,30 @@ function openPublication(){
  '<p class="hint">Figure exports use the selected width. Raster export resolution is set in Export figure; print scaling depends on your print dialog.</p>'+
  sel('publication-track-width','Interval track width',{70:'Narrow',105:'Standard',120:'Roomy',150:'Wide'},105)+
  '<label for="publication-tracks" style="display:flex;flex-direction:row;align-items:center;gap:.5rem;margin:.6rem 0"><input type="checkbox" id="publication-tracks" style="width:1rem;height:1rem;min-height:0;margin:0"> Show interval tracks</label></details>'+
+ '<details id="publication-legend"><summary>Legend settings</summary>'+
+ '<p class="hint">The legend is built automatically from the rocks and symbols in your figure. Customize its spacing, arrangement or order if needed.</p>'+
+ '<div class="pair">'+sel('publication-legend-density','Spacing',{standard:'Standard',compact:'Compact'},'standard')+sel('publication-legend-columns','Columns',{auto:'Automatic','1':'One','2':'Two','3':'Three'},'auto')+'</div>'+
+ '<div class="pair">'+sel('publication-legend-align','Position',{follow:'Match figure',left:'Bottom left',center:'Bottom center',right:'Bottom right'},'follow')+sel('publication-legend-groups','Group order',{lithology:'Lithology first',symbols:'Symbols first'},'lithology')+'</div>'+
+ '<p class="hint">Columns will fit the available figure width.</p>'+
+ '<details id="publication-legend-manual"><summary>Reorder individual entries</summary><div id="publication-legend-items"></div>'+button('publication-legend-reset','Reset entry order','class="quiet" type="button"')+'</details></details>'+
  '<details><summary>Save a reusable layout</summary>'+inp('publication-name','Layout name','','text','maxlength="48" placeholder="e.g. Lab report"')+
  button('publication-save','Save these settings','class="quiet"')+
  '<p class="hint">Saved layouts are available on this browser. They do not contain section data.</p></details>'+
  '<p id="publication-feedback" class="hint" role="status"></p>'+button('publication-apply','Apply layout','class="primary"');
  const q=id=>dlg.querySelector('#'+id);
  document.body.append(dlg);
- let saved=readPublicationPresets();
+ let saved=readPublicationPresets(),legendOrder=[];
  const preset=q('publication-preset');
+ function markEdited(){if(!preset.querySelector('[value="edited"]'))preset.add(new Option('Custom changes','edited'));preset.value='edited';}
+ function legendCatalog(){const list=q('publication-view').value==='compare'?correlationPlan(p).sites:[section()];if(!list.length)return [];return buildFigure({...p,publication:{...p.publication,legendOrder,legendGroupOrder:q('publication-legend-groups').value}},list,{legendCatalog:true});}
+ function drawLegendEntries(){
+  if(!q('publication-legend-manual').open)return;
+  const groups=legendCatalog(),holder=q('publication-legend-items');
+  holder.innerHTML=groups.length?groups.map(g=>'<p><strong>'+esc(g.label)+'</strong></p>'+g.rows.map((r,i)=>'<div class="bar" style="gap:4px;margin:4px 0;flex-wrap:nowrap"><span class="grow" style="overflow-wrap:anywhere">'+esc(r.label)+'</span><button type="button" data-legend-key="'+esc(r.key)+'" data-legend-step="-1" aria-label="Move '+esc(r.label)+' up" '+(i===0?'disabled':'')+'>↑</button><button type="button" data-legend-key="'+esc(r.key)+'" data-legend-step="1" aria-label="Move '+esc(r.label)+' down" '+(i===g.rows.length-1?'disabled':'')+'>↓</button></div>').join('')).join(''):'<p class="hint">Add beds or symbols to this figure to reorder legend entries.</p>';
+ }
+ q('publication-legend-items').onclick=e=>{const btn=e.target.closest('[data-legend-key]');if(!btn)return;const g=legendCatalog().find(v=>v.rows.some(r=>r.key===btn.dataset.legendKey));if(!g)return;const keys=g.rows.map(r=>r.key),i=keys.indexOf(btn.dataset.legendKey),j=i+Number(btn.dataset.legendStep);if(j<0||j>=keys.length)return;[keys[i],keys[j]]=[keys[j],keys[i]];legendOrder=[...keys,...legendOrder.filter(k=>!keys.includes(k))];markEdited();drawLegendEntries();const next=Array.from(q('publication-legend-items').querySelectorAll('[data-legend-key]')).find(el=>el.dataset.legendKey===btn.dataset.legendKey&&!el.disabled);next?.focus();};
+ q('publication-legend-reset').onclick=()=>{legendOrder=[];markEdited();drawLegendEntries();};
+ q('publication-legend-manual').addEventListener('toggle',drawLegendEntries);
  function options(selected='current'){
   preset.innerHTML=opt([['current','Current figure'],['quick','Quick Column · black & white'],['plate','Correlation Plate · multiple sites'],...saved.map((x,i)=>['user-'+i,x.name])],selected);
  }
@@ -1094,17 +1127,19 @@ function openPublication(){
   q('publication-font-size').value=s.fontSize;
   q('publication-style').value=theme;
   q('publication-view').value=view;
+  q('publication-legend-density').value=s.legendDensity;q('publication-legend-columns').value=s.legendColumns;q('publication-legend-align').value=s.legendAlign;q('publication-legend-groups').value=s.legendGroupOrder;legendOrder=[...s.legendOrder];drawLegendEntries();
  }
  function selection(){return {settings:normalizePublication({
   width:q('publication-size').value,trackWidth:q('publication-track-width').value,showTracks:q('publication-tracks').checked,
-  alignment:q('publication-alignment').value,font:q('publication-font').value,fontStyle:q('publication-font-style').value,fontSize:q('publication-font-size').valueAsNumber
+  alignment:q('publication-alignment').value,font:q('publication-font').value,fontStyle:q('publication-font-style').value,fontSize:q('publication-font-size').valueAsNumber,
+  legendDensity:q('publication-legend-density').value,legendColumns:q('publication-legend-columns').value,legendAlign:q('publication-legend-align').value,legendGroupOrder:q('publication-legend-groups').value,legendOrder
  }),theme:q('publication-style').value,view:q('publication-view').value}}
  const current={settings:p.publication,theme:p.theme,view:mode};
  options();fields(current);
  preset.onchange=()=>{const key=preset.value;fields(key==='current'?current:publicationPresets[key]||saved[Number(key.slice(5))]||current);q('publication-feedback').textContent='';};
- for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-tracks','publication-alignment','publication-font','publication-font-style','publication-font-size'])q(id).onchange=()=>{
-  if(!preset.querySelector('[value="edited"]'))preset.add(new Option('Custom changes','edited'));
-  preset.value='edited';
+ for(const id of ['publication-style','publication-view','publication-size','publication-track-width','publication-tracks','publication-alignment','publication-font','publication-font-style','publication-font-size','publication-legend-density','publication-legend-columns','publication-legend-align','publication-legend-groups'])q(id).onchange=()=>{
+  markEdited();
+  if(id==='publication-view'||id==='publication-legend-groups')drawLegendEntries();
  };
  q('publication-save').onclick=()=>{
   if(!q('publication-font-size').reportValidity())return;
@@ -1739,7 +1774,7 @@ paint();
  const defs=[
   ['Import beds','Section & beds','import-beds','paste spreadsheet excel csv upload data table'],
   ['Add a bed','Section & beds','add-bed','new layer strata add interval plus bed'],
-  ['Figure layout','Figure appearance','layout','publication plate presets page size width print margins template font typeface font size text style bold italic center centered align figure legend'],
+  ['Figure layout','Figure appearance','layout','publication plate presets page size width print margins template font typeface font size text style bold italic center centered align figure legend compact spacing reorder columns move legend position'],
   ['Dated horizons','Age & correlation','tab-ages','age date dating geochronology chronology ma uncertainty sample time time scale ics'],
   ['Draw a correlation','Inspector → Correlate','visual-tie-start','tie link match connect different sites uncertain dashed pinchout pinch out','correlate'],
   ['Name or label a bed','Inspector → Bed','bed-name','rename stratum title layer strata label text','bed'],
