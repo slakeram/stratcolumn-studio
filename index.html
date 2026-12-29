@@ -1370,13 +1370,62 @@ function renderGeometryWarnings(){
 // Raster exports use the identical offline SVG artwork, including fonts and hatch fills.
 const figureExportDpis=[150,300,600,1200];
 const figureExportFormats={svg:['SVG','image/svg+xml'],tiff:['TIFF','image/tiff'],eps:['EPS','application/postscript'],png:['PNG','image/png'],pdf:['PDF','application/pdf'],jpeg:['JPEG','image/jpeg']};
+const exportUnits={mm:'Millimetres (mm)',cm:'Centimetres (cm)',in:'Inches (in)',px:'Pixels (px)'};
+const exportSettingsKey='stratcolumn-export-presets-v1';
+let exportSessionPresets=[];
+function exportSvgInfo(svg){
+ const tag=String(svg).match(/^\s*<svg\b[^>]*>/)?.[0]||'';
+ const attr=name=>tag.match(new RegExp('\\s'+name+'="([^"]*)"'))?.[1]||'';
+ const [left,top,w,h]=attr('viewBox').trim().split(/\s+/).map(Number);
+ if(!Number.isFinite(left)||!Number.isFinite(top)||!(w>0&&h>0))throw Error('The figure has no valid dimensions.');
+ const inches=svgLengthInches(attr('width'),w/96);
+ const heightInches=attr('data-export-dimensions')==='true'?svgLengthInches(attr('height'),inches*h/w):inches*h/w;
+ return {tag,left,top,w,h,inches,heightInches};
+}
+function svgLengthInches(value,fallback){
+ const m=String(value).trim().match(/^([.\d]+)(mm|cm|in|px|pt)?$/);
+ if(!m||!(Number(m[1])>0))return fallback;
+ return Number(m[1])/({mm:25.4,cm:2.54,in:1,px:96,pt:72}[m[2]||'px']);
+}
+function exportUnitFactor(unit,format,dpi){return ({mm:25.4,cm:2.54,in:1,px:format==='svg'?96:dpi})[unit]||25.4;}
+function exportDpi(value){const n=Number(value);if(!Number.isInteger(n)||n<1||n>2400)throw Error('Enter a whole-number resolution from 1 to 2400 DPI.');return n;}
+function normalizeExportSettings(raw={}){
+ const n=Number(raw.dpi),width=Number(raw.width),height=Number(raw.height);
+ return {custom:raw.custom===true,unit:Object.hasOwn(exportUnits,raw.unit)?raw.unit:'mm',
+  width:Number.isFinite(width)&&width>0?width:null,height:Number.isFinite(height)&&height>0?height:null,lock:raw.lock!==false,
+  dpi:Number.isInteger(n)&&n>=1&&n<=2400?n:600,format:Object.hasOwn(figureExportFormats,raw.format)?raw.format:'svg'};
+}
+function readExportPresets(){
+ try{const raw=localStorage.getItem(exportSettingsKey);if(raw!==null){const list=JSON.parse(raw);if(Array.isArray(list))exportSessionPresets=list.slice(0,40).flatMap(v=>typeof v?.name==='string'?[{name:v.name.slice(0,48),settings:normalizeExportSettings(v.settings)}]:[]);}}catch{}
+ return exportSessionPresets;
+}
+// Match the requested page aspect ratio by extending the viewBox, never scaling one axis differently.
+function prepareExportSvg(svg,raw){
+ const info=exportSvgInfo(svg),settings={...raw};
+ if(!settings.custom)return svg;
+ const format=settings.format,dpi=format==='svg'?96:exportDpi(settings.dpi);
+ const width=Number(settings.width),height=settings.lock?width*info.h/info.w:Number(settings.height),factor=exportUnitFactor(settings.unit,format,dpi);
+ if(!Number.isFinite(width)||!Number.isFinite(height)||!(width>0&&height>0))throw Error('Enter positive width and height values.');
+ if(width/factor>200||height/factor>200)throw Error('Choose dimensions no larger than 200 inches per side.');
+ if(width/factor<.001||height/factor<.001)throw Error('Choose dimensions of at least 0.001 inches per side.');
+ if(settings.unit==='px'&&(!Number.isInteger(width)||(!settings.lock&&!Number.isInteger(height))))throw Error('Pixel dimensions must be whole numbers.');
+ // Round locked pixel height to a whole pixel while preserving the artwork via fit/pad.
+ const outputHeight=settings.unit==='px'?Math.max(1,Math.round(height)):height;
+ const ratio=width/outputHeight,viewW=Math.max(info.w,info.h*ratio),viewH=Math.max(info.h,info.w/ratio);
+ const left=info.left+(info.w-viewW)/2,top=info.top+(info.h-viewH)/2;
+ const n=v=>String(Number(v.toFixed(10)));
+ // Pixel units mean exact pixels for raster exports at the chosen resolution (SVG pixels are CSS pixels).
+ const unit=settings.unit==='px'&&format!=='svg'?'in':settings.unit;
+ const wValue=unit==='in'&&settings.unit==='px'?width/factor:width;
+ const hValue=unit==='in'&&settings.unit==='px'?outputHeight/factor:outputHeight;
+ const opening=info.tag.replace(/\swidth="[^"]*"/,' width="'+n(wValue)+unit+'"').replace(/\sheight="[^"]*"/,' height="'+n(hValue)+unit+'"').replace(/\sviewBox="[^"]*"/,' viewBox="'+[left,top,viewW,viewH].map(n).join(' ')+'"').replace(/>$/,' data-export-dimensions="true" preserveAspectRatio="xMidYMid meet">');
+ const background='<rect x="'+n(left)+'" y="'+n(top)+'" width="'+n(viewW)+'" height="'+n(viewH)+'" fill="white"/>';
+ return svg.replace(info.tag,opening+background);
+}
 function figureExportSize(svg,dpi){
- const node=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
- const [, ,w,h]=(node.getAttribute('viewBox')||'').trim().split(/\s+/).map(Number);
- if(!(w>0&&h>0))throw Error('The figure has no valid dimensions.');
- const width=node.getAttribute('width')||'', inches=width.endsWith('mm')?parseFloat(width)/25.4:w/96;
- const x=Math.max(1,Math.round(inches*dpi)), y=Math.max(1,Math.round(inches*h/w*dpi));
- return {x,y,ptW:inches*72,ptH:inches*h/w*72};
+ const info=exportSvgInfo(svg);dpi=exportDpi(dpi);
+ const x=Math.max(1,Math.round(info.inches*dpi)),y=Math.max(1,Math.round(info.heightInches*dpi));
+ return {x,y,ptW:info.inches*72,ptH:info.heightInches*72};
 }
 async function figureExportCanvas(svg,size){
  if(size.x>16384||size.y>16384||size.x*size.y>32000000)throw Error('This figure is too large at that resolution. Choose a lower DPI, a narrower layout, or editable SVG.');
@@ -1387,7 +1436,8 @@ async function figureExportCanvas(svg,size){
  try{
   const img=new Image();img.src=url;await img.decode();
   ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-  ctx.drawImage(img,0,0,c.width,c.height);
+  const ratio=size.ptW/size.ptH,drawW=Math.min(c.width,c.height*ratio),drawH=drawW/ratio;
+  ctx.drawImage(img,(c.width-drawW)/2,(c.height-drawH)/2,drawW,drawH);
   return {c,ctx};
  }finally{URL.revokeObjectURL(url);}
 }
@@ -1475,39 +1525,89 @@ async function figureExportFile(format,svg,dpi){
   return {size,blob};
  }finally{c.width=1;c.height=1;}
 }
-let figureExportLastFormat='svg',figureExportLastDpi=600;
+let figureExportLastSettings=normalizeExportSettings();
 function openFigureExport(){
  const old=$('figure-export-dialog');if(old?.open)return;
  const svg=exportFigure();if(!svg)return;
- const name=slug(), dlg=document.createElement('dialog');
+ const info=exportSvgInfo(svg),aspect=info.w/info.h,name=slug(),dlg=document.createElement('dialog');
  dlg.id='figure-export-dialog';dlg.setAttribute('aria-labelledby','figure-export-title');
  dlg.innerHTML='<form method="dialog"><div class="bar"><h2 id="figure-export-title" class="grow">Export figure</h2><button aria-label="Close export">×</button></div></form>'+
- sel('export-format','File type',Object.fromEntries(Object.entries(figureExportFormats).map(([k,v])=>[k,v[0]])),figureExportLastFormat)+
- '<div id="export-resolution">'+sel('export-dpi','Resolution',Object.fromEntries(figureExportDpis.map(v=>[v,v+' DPI'])),String(figureExportLastDpi))+'</div>'+
- '<p id="export-feedback" class="hint" role="status"></p><div class="bar">'+button('download-figure','Download','class="primary"')+button('print-figure','Print…','class="quiet"')+'</div>';
+ sel('export-format','File type',Object.fromEntries(Object.entries(figureExportFormats).map(([k,v])=>[k,v[0]])),figureExportLastSettings.format)+
+ '<div id="export-resolution">'+inp('export-dpi','Resolution (DPI)',figureExportLastSettings.dpi,'number','min="1" max="2400" step="1" list="export-common-dpi" required')+'<datalist id="export-common-dpi">'+figureExportDpis.map(v=>'<option value="'+v+'">').join('')+'</datalist></div>'+
+ '<details id="export-dimensions"><summary>Custom dimensions and saved settings</summary>'+
+ sel('export-size-mode','Size',{auto:'Current figure size',custom:'Custom width and height'},'auto')+
+ '<div id="export-custom-fields">'+sel('export-unit','Units',exportUnits,'mm')+
+ '<div class="pair">'+inp('export-width','Width','','number','min="0.001" step="any" required')+inp('export-height','Height','','number','min="0.001" step="any" required')+'</div>'+
+ '<label style="display:flex;flex-direction:row;align-items:center;gap:.5rem"><input type="checkbox" id="export-lock" style="width:1rem;min-height:0;height:1rem;margin:0" checked> Lock figure proportions</label>'+
+ '<p class="hint">With proportions unlocked, the complete figure fits inside your requested size with white margins. Bed thicknesses are never stretched. For pixel size, the selected DPI determines raster and PDF/EPS physical dimensions.</p></div>'+
+ '<details><summary>Save or reuse export settings</summary>'+
+ sel('export-preset','Saved export settings',{current:'Current settings'},'current')+
+ inp('export-preset-name','Name','','text','maxlength="48" placeholder="e.g. Conference poster"')+
+ button('export-preset-save','Save these settings','type="button" class="quiet"')+
+ '<p id="export-preset-feedback" class="hint" role="status"></p><p class="hint">Settings are saved in this browser, not your section data.</p></details></details>'+
+ '<p id="export-size-hint" class="hint" aria-live="polite"></p><p id="export-feedback" class="hint" role="status"></p><div class="bar">'+button('download-figure','Download','class="primary"')+button('print-figure','Print…','class="quiet"')+'</div>';
  document.body.append(dlg);
- const format=$('export-format'),dpi=$('export-dpi'),save=$('download-figure'),feedback=$('export-feedback');
- function options(){
-  const f=format.value;
-  $('export-resolution').hidden=f==='svg';
-  save.textContent='Download '+f.toUpperCase();feedback.textContent='';
+ const q=id=>dlg.querySelector('#'+id);
+ const format=q('export-format'),dpi=q('export-dpi'),save=q('download-figure'),feedback=q('export-feedback'),sizeMode=q('export-size-mode'),unit=q('export-unit'),width=q('export-width'),height=q('export-height'),lock=q('export-lock'),preset=q('export-preset');
+ let saved=readExportPresets(),previousUnit='mm',busy=false;
+ const nice=v=>String(Number(v.toFixed(6)));
+ function appliedDpi(){return format.value==='svg'?96:exportDpi(dpi.value)}
+ function factor(u=unit.value){return exportUnitFactor(u,format.value,appliedDpi());}
+ function initialWidth(){return info.inches*factor();}
+ function initialHeight(){return info.heightInches*factor();}
+ function showNumber(v){return unit.value==='px'?String(Math.max(1,Math.round(v))):nice(v);}
+ function selection(){return {custom:sizeMode.value==='custom',unit:unit.value,width:Number(width.value),height:Number(height.value),lock:lock.checked,dpi:format.value==='svg'?normalizeExportSettings({dpi:dpi.value}).dpi:appliedDpi(),format:format.value};}
+ function updatePresetOptions(selected='current'){preset.innerHTML=opt([['current','Current settings'],...saved.map((v,i)=>['user-'+i,v.name])],selected);}
+ function useSettings(raw){
+  const v=normalizeExportSettings(raw);format.value=v.format;dpi.value=v.dpi;unit.value=v.unit;previousUnit=v.unit;sizeMode.value=v.custom?'custom':'auto';lock.checked=v.lock;
+  width.value=showNumber(v.width??initialWidth());height.value=showNumber(v.height??initialHeight());
+  options();
  }
- format.onchange=dpi.onchange=options;options();
- dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();format.focus();
- $('print-figure').onclick=()=>{dlg.close();$('canvas').innerHTML=svg;try{window.print()}finally{paint()}};
- save.onclick=async()=>{
-  const f=format.value,scale=Number(dpi.value);
-  figureExportLastFormat=f;figureExportLastDpi=scale;
-  if(f==='svg'){download(name+'.svg',svg,'image/svg+xml');dlg.close();status('Editable SVG downloaded.');return;}
-  save.disabled=format.disabled=dpi.disabled=true;feedback.textContent='Preparing the figure…';
+ function options(){
+  const f=format.value,custom=sizeMode.value==='custom';
+  q('export-resolution').hidden=f==='svg';q('export-custom-fields').hidden=!custom;
+  height.readOnly=lock.checked;
+  if(custom&&lock.checked&&Number(width.value)>0)height.value=showNumber(Number(width.value)/aspect);
+  save.textContent='Download '+f.toUpperCase();feedback.textContent='';save.disabled=busy;
   try{
-   // Render with natural SVG proportions; use the physical width for sizing the output.
-   const {size,blob}=await figureExportFile(f,svg,scale);
+   const settings=selection(),prepared=prepareExportSvg(svg,settings),physical=exportSvgInfo(prepared),actual=figureExportSize(prepared,f==='svg'?96:settings.dpi);
+   q('export-size-hint').textContent=Number((physical.inches*25.4).toFixed(2))+' × '+Number((physical.heightInches*25.4).toFixed(2))+' mm'+(f==='svg'?' · editable vector':' · '+actual.x+' × '+actual.y+' px at '+settings.dpi+' DPI');
+   if(f!=='svg'&&(actual.x>16384||actual.y>16384||actual.x*actual.y>32000000)){save.disabled=true;feedback.textContent='This figure exceeds the raster export limit. Reduce size or resolution, or choose SVG.';}
+  }catch(err){save.disabled=true;q('export-size-hint').textContent='';feedback.textContent=err.message;}
+ }
+ function convertUnit(){
+  try{const oldFactor=factor(previousUnit),nextFactor=factor();if(Number(width.value)>0)width.value=showNumber(Number(width.value)*nextFactor/oldFactor);if(Number(height.value)>0)height.value=showNumber(Number(height.value)*nextFactor/oldFactor);previousUnit=unit.value;}catch(_){previousUnit=unit.value;}
+  options();
+ }
+ format.onchange=sizeMode.onchange=lock.onchange=options;dpi.oninput=width.oninput=height.oninput=options;unit.onchange=convertUnit;
+ updatePresetOptions();useSettings(figureExportLastSettings);if(figureExportLastSettings.custom)q('export-dimensions').open=true;
+ preset.onchange=()=>{const v=saved[Number(preset.value.slice(5))];if(preset.value==='current'||!v)return;useSettings(v.settings);q('export-preset-feedback').textContent='Saved settings loaded.';};
+ q('export-preset-save').onclick=()=>{
+  const label=q('export-preset-name').value.trim(),hint=q('export-preset-feedback');
+  if(!label){hint.textContent='Enter a name for these export settings.';q('export-preset-name').focus();return;}
+  let settings;
+  try{settings=selection();prepareExportSvg(svg,settings);}catch(err){hint.textContent=err.message;return;}
+  const i=saved.findIndex(v=>v.name.toLowerCase()===label.toLowerCase());if(i>=0&&!confirm('Replace the saved export setting “'+label+'”?'))return;
+  if(i<0&&saved.length>=40){hint.textContent='You have 40 saved export settings. Replace an existing name first.';return;}
+  const slot=i<0?saved.length:i;saved=[...saved];saved[slot]={name:label,settings:normalizeExportSettings(settings)};exportSessionPresets=saved;
+  let local=true;try{localStorage.setItem(exportSettingsKey,JSON.stringify(saved));}catch(_){local=false;}
+  updatePresetOptions('user-'+slot);hint.textContent=local?'Settings saved.':'Settings saved for this session only.';
+ };
+ dlg.addEventListener('close',()=>dlg.remove(),{once:true});dlg.showModal();format.focus();
+ q('print-figure').onclick=()=>{let prepared;try{prepared=prepareExportSvg(svg,selection());}catch(err){feedback.textContent=err.message;return;}dlg.close();$('canvas').innerHTML=prepared;try{window.print()}finally{paint()}};
+ save.onclick=async()=>{
+  let settings,prepared;
+  try{settings=selection();prepared=prepareExportSvg(svg,settings);}catch(err){feedback.textContent=err.message;return;}
+  const f=settings.format,scale=settings.dpi;
+  if(f==='svg'){download(name+'.svg',prepared,'image/svg+xml');figureExportLastSettings=normalizeExportSettings(settings);dlg.close();status('Editable SVG downloaded.');return;}
+  busy=true;save.disabled=format.disabled=dpi.disabled=true;feedback.textContent='Preparing the figure…';
+  try{
+   const {size,blob}=await figureExportFile(f,prepared,scale);
    if(!dlg.open)return;
-   download(name+'.'+(f==='jpeg'?'jpg':f),blob,figureExportFormats[f][1]);
+   download(name+'.'+(f==='jpeg'?'jpg':f),blob,figureExportFormats[f][1]);figureExportLastSettings=normalizeExportSettings(settings);
    dlg.close();status(f.toUpperCase()+' downloaded: '+size.x+' × '+size.y+' px at '+scale+' DPI.');
   }catch(err){if(dlg.open)feedback.textContent=err.message||'Could not export this figure.';}
-  finally{save.disabled=format.disabled=dpi.disabled=false;}
+  finally{busy=false;format.disabled=dpi.disabled=false;if(dlg.open){const error=feedback.textContent;options();if(error&&error!=='Preparing the figure…')feedback.textContent=error;}}
  };
 }
 
